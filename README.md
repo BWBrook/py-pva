@@ -1,85 +1,58 @@
-# Population Viability Analysis Simulator
+# py-pva — Population Viability Analysis in Python
 
-This repository contains a Python implementation of an age‑structured,
-two‑sex population viability analysis (PVA) simulator. The package is
-intended for conservation biology and teaching purposes. It provides a
-command‑line interface and modular components for modelling survival,
-reproduction, environmental noise, demographic noise, catastrophes and
-carrying capacity.
+py-pva is an offline-first, reproducible Population Viability Analysis (PVA) toolkit aimed at conservation practitioners and ecologists. The near-term goal is a robust **library + CLI** for extinction-risk screening and scenario exploration.
 
-## Features
+This project is intended to become an open-source, extensible alternative to proprietary PVA tools over time. Early versions focus on a reliable core workflow rather than feature parity.
 
-- **Age structure** with arbitrary number of classes.
-- **Two sexes**, allowing monitoring of the limiting sex.
-- **Demographic and environmental stochasticity** for survival and
-  fertility.
-- **Catastrophic events** representing rare mass mortality episodes.
-- **Carrying capacity** enforced via density‑dependent scaling.
-- **Replicate simulations** with user‑defined number of generations and
-  quasi‑extinction thresholds.
-- **Summary tables and plots** for population trajectories and
-  extinction times.
+## Status
 
-## Requirements
+This repository currently contains a working simulator and tests. Packaging into a pip-installable library and a stable CLI is in progress.
 
-- Python 3.12 or later. The code has been tested under Python 3.11; if
-  Python 3.12 is unavailable, the provided bootstrap script falls back
-  to the default `python3`.
-- A virtual environment tool such as `venv`.
+## What it does (current core model)
 
-## Installation
+* Discrete-time, **age-structured, two-sex** population model
+* Demographic stochasticity (optional)
+* Environmental stochasticity (optional)
+* Catastrophes (optional)
+* Carrying capacity / density feedback (optional)
+* Replicate simulations and quasi-extinction metrics
+* Summary tables and basic plots
 
-Clone this repository and run the bootstrap script to create a virtual
-environment and install dependencies:
+## Quickstart (from source; current snapshot)
 
-```bash
-bash bootstrap_env.sh
-source .venv/bin/activate
-```
+1. Install dependencies (recommended: use an isolated environment).
+2. Run the simulator:
 
-The bootstrap script installs dependencies listed in
-`requirements.txt` using `uv pip` and produces a `requirements.lock`
-file with pinned versions via `uv pip freeze`.
+   * `python main.py`
+3. Run with a YAML config:
 
-## Usage
+   * `python main.py --config example_params.yaml`
+4. Run tests:
 
-After activating the virtual environment, run the simulator via
-`main.py`:
+   * `pytest -q`
 
-```bash
-python main.py --years 50 --n-sim 1000 --q-threshold 50 \
-    --catastrophe-prob 0.1 --catastrophe-mort 0.5 \
-    --env-sd-survival 0.1 --env-sd-fertility 0.1 \
-    --carrying-capacity 500 --plot-dir results
-```
+## Planned CLI (post-packaging)
 
-See `python main.py --help` for a full list of options, including how
-to customise survival and fertility rates, initial populations and
-noise settings.
+Once packaged, the intended workflow is:
 
-Parameters can also be provided in a YAML file using the `--config`
-option:
+* Initialize a template config:
 
-```bash
-python main.py --config example_params.yaml
-```
+  * `pva init --out config.yaml`
+* Validate a config:
 
-The repository includes `example_params.yaml` with the default values as
-a starting point.
+  * `pva validate config.yaml`
+* Run a simulation:
 
-## Testing
+  * `pva run config.yaml --out results/`
 
-To run the tests with `pytest`, install the dependencies and execute:
+## Reproducibility
 
-```bash
-pytest -q
-```
+py-pva is designed to be deterministic given the same configuration and seed. Output folders will include run metadata (version, config hash, seed schedule) to support auditability.
 
-All tests should pass. Linting can be performed with `ruff` if
-available.
+## License
 
-## Contributing
+MIT (see `LICENSE`).
 
-Contributions to extend the model (e.g. sensitivity analyses, density
-regulation models) are welcome. Please follow the coding style and
-provide tests for any new functionality.
+## Disclaimer
+
+This software is provided for research and screening purposes. Conservation decisions should incorporate appropriate expert judgment, sensitivity analysis, and model validation.
