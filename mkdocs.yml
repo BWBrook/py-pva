@@ -24,6 +24,7 @@ nav:
       - 2025-12-14 — MVP Packaging + CLI + Artefacts: log/2025-12-14_mvp-packaging-cli-and-artefacts.md
       - 2025-12-14 — PI Round 1 Release Hardening: log/2025-12-14_pi-round1-release-hardening.md
       - 2025-12-14 — PI Round 1 Artefact Refresh: log/2025-12-14_pi-round1-artefact-refresh.md
+      - 2025-12-14 — PI Review ZIP Naming: log/2025-12-14_pi-review-zip-naming.md
       - Index: log/README.md
 
 theme:

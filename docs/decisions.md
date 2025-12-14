@@ -91,6 +91,15 @@ Add a new entry whenever you make a choice that meaningfully constrains future w
 
 **Rationale:** The CLI is practitioner-facing; failures should be interpretable and fixable without Python traceback literacy.
 
+## 2025-12-14 — PI review ZIP naming convention
+
+**Decision:** Name PI review snapshot ZIP files with the package version and git commit hash:
+
+* `py-pva_pi-review_v{version}_g{gitsha}_{YYYY-MM-DD}.zip`
+* plus a sidecar checksum file `...zip.sha256`
+
+**Rationale:** Keeps review bundles uniquely identifiable and makes it easy to correlate a ZIP back to a specific code state.
+
 ## Open decisions (to resolve later)
 
 * Config schema versioning strategy (how to migrate configs across versions)

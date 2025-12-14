@@ -78,3 +78,25 @@ This loop ends only when:
 
 * gates pass, and
 * outputs are coherent and documented.
+
+## 9. (Optional) PI review snapshot ZIP
+
+When preparing a repo snapshot for PI review, create a ZIP whose filename is traceable
+to a specific code state.
+
+Use:
+
+```bash
+bash scripts/make_pi_review_zip.sh
+```
+
+This produces a uniquely named file of the form:
+
+* `py-pva_pi-review_v{version}_g{gitsha}_{YYYY-MM-DD}.zip`
+* plus a sidecar checksum file: `...zip.sha256`
+
+Rationale:
+
+* the version tells the PI what milestone the bundle targets,
+* the git hash makes it easy to correlate the bundle with a specific commit,
+* the checksum makes it easy to confirm the file arrived intact.
