@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "py-pva"
+version = "0.1.0"
+description = "Offline-first, reproducible Population Viability Analysis (PVA) engine with a practitioner-friendly CLI."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "py-pva contributors" }]
+dependencies = [
+  "numpy>=2.0.0",
+  "pandas>=2.2.2",
+  "matplotlib>=3.9.0",
+  "PyYAML>=6.0.1",
+]
+
+[project.scripts]
+pva = "pypva.cli:main"
+
+[dependency-groups]
+dev = [
+  "build>=1.2.2",
+  "mypy>=1.16.1",
+  "pytest>=8.4.0",
+  "ruff>=0.11.13",
+  "types-PyYAML>=6.0.0",
+  "mkdocs>=1.6.1",
+]
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/pypva"]
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_unreachable = true
+ignore_missing_imports = true

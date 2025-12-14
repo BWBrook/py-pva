@@ -6,38 +6,41 @@ when demographic and environmental noise are disabled.
 
 import numpy as np
 
-from src.vital_rates import VitalRates
-from src.population import Population
-from src.catastrophe import Catastrophe
+from pypva.config import load_config
+from pypva.model.catastrophe import Catastrophe
+from pypva.model.population import Population
+from pypva.model.vital_rates import VitalRates
 
 
 def test_survival_deterministic() -> None:
     """Population should age correctly without births or noise."""
+    rng = np.random.default_rng(123)
     initial_females = np.array([10, 0])
     initial_males = np.array([10, 0])
     survival = np.array([1.0, 1.0])
     fertility = np.array([0.0, 0.0])
     vr = VitalRates(survival, survival, fertility, fertility)
     pop = Population(initial_females.copy(), initial_males.copy())
-    pop.advance_generation(vr, catastrophe=None, demo_noise=False, env_noise=False)
+    pop.advance_generation(vr, rng=rng, catastrophe=None, demo_noise=False, env_noise=False)
     assert pop.female[1] == 10
     assert pop.male[1] == 10
     assert pop.female[0] == 0
     assert pop.male[0] == 0
-    pop.advance_generation(vr, catastrophe=None, demo_noise=False, env_noise=False)
+    pop.advance_generation(vr, rng=rng, catastrophe=None, demo_noise=False, env_noise=False)
     assert pop.female[1] == 10
     assert pop.male[1] == 10
 
 
 def test_reproduction_deterministic() -> None:
     """Reproduction should produce deterministic births without noise."""
+    rng = np.random.default_rng(123)
     initial_females = np.array([0, 10])
     initial_males = np.array([0, 10])
     survival = np.array([1.0, 1.0])
     fertility = np.array([0.0, 2.0])
     vr = VitalRates(survival, survival, fertility, fertility)
     pop = Population(initial_females.copy(), initial_males.copy(), reproduction_age=1)
-    pop.advance_generation(vr, catastrophe=None, demo_noise=False, env_noise=False)
+    pop.advance_generation(vr, rng=rng, catastrophe=None, demo_noise=False, env_noise=False)
     assert pop.female[0] == 10
     assert pop.male[0] == 10
     assert pop.female[1] == 10
@@ -46,6 +49,7 @@ def test_reproduction_deterministic() -> None:
 
 def test_catastrophe_deterministic() -> None:
     """Catastrophe should remove a fixed fraction deterministically."""
+    rng = np.random.default_rng(123)
     initial_females = np.array([10, 10])
     initial_males = np.array([10, 10])
     survival = np.array([1.0, 1.0])
@@ -53,7 +57,7 @@ def test_catastrophe_deterministic() -> None:
     vr = VitalRates(survival, survival, fertility, fertility)
     cat = Catastrophe(probability=1.0, mortality_rate=0.5)
     pop = Population(initial_females.copy(), initial_males.copy())
-    pop.advance_generation(vr, catastrophe=cat, demo_noise=False, env_noise=False)
+    pop.advance_generation(vr, rng=rng, catastrophe=cat, demo_noise=False, env_noise=False)
     # The last age class is a plus-group so survivors from the previous
     # age join those already in that class. With 20 individuals entering
     # the catastrophe and a 50% mortality rate we expect 20 survivors in
@@ -63,35 +67,48 @@ def test_catastrophe_deterministic() -> None:
 
 def test_carrying_capacity_deterministic() -> None:
     """Carrying capacity should limit total population deterministically."""
+    rng = np.random.default_rng(123)
     initial_females = np.array([50])
     initial_males = np.array([50])
     survival = np.array([1.0])
     fertility = np.array([0.0])
     vr = VitalRates(survival, survival, fertility, fertility)
     pop = Population(initial_females.copy(), initial_males.copy(), carrying_capacity=50)
-    pop.advance_generation(vr, catastrophe=None, demo_noise=False, env_noise=False)
+    pop.advance_generation(vr, rng=rng, catastrophe=None, demo_noise=False, env_noise=False)
     assert pop.female.sum() + pop.male.sum() == 50
 
 
+def test_carrying_capacity_bounds_total_with_noise() -> None:
+    """Carrying capacity should strictly bound totals even with stochastic thinning."""
+    rng = np.random.default_rng(123)
+    initial_females = np.array([500])
+    initial_males = np.array([500])
+    survival = np.array([1.0])
+    fertility = np.array([0.0])
+    vr = VitalRates(survival, survival, fertility, fertility)
+    pop = Population(initial_females.copy(), initial_males.copy(), carrying_capacity=50)
+    for _ in range(10):
+        pop.advance_generation(vr, rng=rng, catastrophe=None, demo_noise=True, env_noise=False)
+        assert pop.female.sum() + pop.male.sum() <= 50
+
+
 def test_parse_args_yaml(tmp_path) -> None:
-    """CLI should load parameters from a YAML file."""
+    """Config loader should accept the legacy flat YAML schema."""
     import yaml
-    from main import parse_args
 
     cfg = {
-        'years': 5,
-        'n_sim': 2,
-        'female_survival': [0.5, 0.5],
-        'male_survival': [0.5, 0.5],
-        'female_fertility': [0.0, 0.0],
-        'male_fertility': [0.0, 0.0],
-        'initial_females': [10, 0],
-        'initial_males': [10, 0],
+        "years": 5,
+        "n_sim": 2,
+        "female_survival": [0.5, 0.5],
+        "male_survival": [0.5, 0.5],
+        "female_fertility": [0.0, 0.0],
+        "male_fertility": [0.0, 0.0],
+        "initial_females": [10, 0],
+        "initial_males": [10, 0],
     }
-    path = tmp_path / 'cfg.yaml'
+    path = tmp_path / "cfg.yaml"
     path.write_text(yaml.safe_dump(cfg))
-    args = parse_args(['--config', str(path)])
-    assert args.years == 5
-    assert args.n_sim == 2
-    assert args.female_survival == '0.5,0.5'
-
+    loaded = load_config(path)
+    assert loaded.simulation.time_steps == 5
+    assert loaded.simulation.replicates == 2
+    assert loaded.model.vital_rates.female_survival == [0.5, 0.5]

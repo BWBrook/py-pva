@@ -28,6 +28,42 @@ Add a new entry whenever you make a choice that meaningfully constrains future w
 **Decision:** Use MkDocs for docs site generation.
 **Rationale:** Simple, readable, and low-friction for maintaining user documentation and reference material.
 
+## 2025-12-14 — Config schema shape (MVP)
+
+**Decision:** Use a structured YAML config with top-level sections: `simulation`, `model`, and `outputs`, parsed into typed dataclasses with explicit validation.
+**Rationale:** A sectioned schema is easier to extend without breaking users, enables clearer validation errors, and aligns with the architecture doc.
+
+## 2025-12-14 — Reproducibility RNG strategy
+
+**Decision:** Use explicit `numpy.random.Generator` objects throughout the simulation. Derive per-replicate RNG streams from a single run seed using `numpy.random.SeedSequence(...).spawn(n_replicates)`.
+**Rationale:** Avoids reliance on global RNG state, improves composability (and future parallelization), and yields a stable, audit-friendly seed schedule that can be recorded in run metadata.
+
+## 2025-12-14 — Standard output formats (MVP)
+
+**Decision:** Standardize CLI outputs as:
+
+* `config.normalized.yaml` (normalized config serialization)
+* `run_metadata.json` (version, config hash, seed schedule, runtime env)
+* `summary.json` (key metrics for practitioners)
+* `trajectories.csv` (replicate × generation trajectories; tidy tabular format)
+* `plots/*.png` (optional plots; enabled by default in CLI)
+
+**Rationale:** YAML/JSON/CSV/PNG are widely supported offline formats and easy to inspect and version for audit trails.
+
+## 2025-12-14 — CLI implementation approach
+
+**Decision:** Implement the `pva` CLI using the Python standard library (`argparse`) with subcommands `init`, `validate`, and `run`.
+**Rationale:** Keeps runtime dependencies minimal while still providing a clear, conventional UX; avoids adding an additional CLI framework dependency in MVP.
+
+## 2025-12-14 — Carrying capacity enforcement (strict `<= K`)
+
+**Decision:** Enforce carrying capacity as a strict bound on total population after each generation update.
+
+* In stochastic mode (`demo_noise: true`), apply multinomial thinning across sex×age counts so totals equal `K` exactly.
+* In deterministic mode (`demo_noise: false`), apply proportional scaling with deterministic remainder allocation so totals equal `K` exactly.
+
+**Rationale:** Prevents occasional overshoot due to independent binomial thinning across buckets; makes the model behavior easier to reason about and test (invariants), while keeping the qualitative “proportional scaling” behavior.
+
 ## Open decisions (to resolve later)
 
 * Config schema versioning strategy (how to migrate configs across versions)

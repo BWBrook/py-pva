@@ -1,21 +1,33 @@
-# Example configuration for the PVA simulator
-# Values correspond to the command-line options in main.py
-years: 100
-n_sim: 100
-q_threshold: 50
-carrying_capacity: null
-env_sd_survival: 0.0
-env_sd_fertility: 0.0
-no_demo_noise: false
-no_env_noise: false
-catastrophe_prob: 0.0
-catastrophe_mort: 0.0
-seed: null
-plot_dir: null
-female_survival: [0.5, 0.7, 0.6, 0.4, 0.2]
-male_survival: [0.5, 0.7, 0.6, 0.4, 0.2]
-female_fertility: [0, 2, 2, 1, 0]
-male_fertility: [0, 0, 0, 0, 0]
-initial_females: [10, 10, 0, 0, 0]
-initial_males: [10, 10, 0, 0, 0]
+# Canonical example configuration for py-pva (MVP schema).
+#
+# This file is intentionally small and readable. It is used by:
+# - `pva run example_params.yaml --out results/`
+# - the Artefact Review Cycle described in docs/workflow.md
+simulation:
+  time_steps: 100
+  replicates: 100
+  q_threshold: 50
+  demo_noise: true
+  env_noise: true
+  seed: 12345
 
+model:
+  vital_rates:
+    female_survival: [0.5, 0.7, 0.6, 0.4, 0.2]
+    male_survival: [0.5, 0.7, 0.6, 0.4, 0.2]
+    female_fertility: [0.0, 2.0, 2.0, 1.0, 0.0]
+    male_fertility: [0.0, 0.0, 0.0, 0.0, 0.0]
+    env_sd_survival: 0.05
+    env_sd_fertility: 0.1
+  population:
+    initial_females: [50, 50, 0, 0, 0]
+    initial_males: [50, 50, 0, 0, 0]
+    carrying_capacity: 500
+    reproduction_age: 1
+    male_birth_prop: 0.5
+  catastrophe:
+    probability: 0.0
+    mortality_rate: 0.0
+
+outputs:
+  make_plots: true

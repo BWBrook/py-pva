@@ -1,11 +1,13 @@
-# Getting Started with the PVA Simulator
+# Getting Started with py-pva
 
-This guide walks you through setting up and using the population
-viability analysis simulator.
+This guide walks you through setting up and using the **py-pva** package
+and its `pva` command-line interface.
 
 1. **Setup the environment**
 
-   Run the bootstrap script to create a virtual environment and install dependencies using `uv pip`. It also pins the exact package versions to `requirements.lock`:
+   This repo uses `pyproject.toml` + `uv.lock` for deterministic installs.
+   Run the bootstrap script to create a virtual environment and install the
+   project (including dev tooling):
 
    ```bash
    bash bootstrap_env.sh
@@ -14,51 +16,49 @@ viability analysis simulator.
 
 2. **Run a simple simulation**
 
-   Execute the `main.py` script with default parameters:
+   Run the canonical example config into a fresh output directory:
 
    ```bash
-   python main.py
+   pva run example_params.yaml --out results/example_run
    ```
 
-   The script prints a summary table of extinction outcomes across
-   replicates.
+   This prints a summary table and writes standardized artefacts under
+   `results/example_run/` (config, metadata, summary, trajectories, plots).
 
 3. **Customise the model**
 
-   You can customise vital rates, initial populations, noise levels and
-   catastrophe settings via command‑line options. For example:
+   Create a template config and edit it:
 
    ```bash
-   python main.py --years 50 --n-sim 500 \
-       --female-survival 0.6,0.7,0.5,0.3,0.1 \
-       --female-fertility 0,1,2,1,0 \
-       --initial-females 20,20,0,0,0 --initial-males 20,20,0,0,0 \
-       --q-threshold 20 --carrying-capacity 200
+   pva init --out my_config.yaml
    ```
 
-   Use `--help` to list all available arguments.
-
-   Alternatively, supply parameters in a YAML file:
+   Validate a config before running:
 
    ```bash
-   python main.py --config example_params.yaml
+   pva validate my_config.yaml
    ```
 
-4. **Generate plots**
-
-   Specify `--plot-dir` to save population trajectory and extinction
-   histogram plots:
+   Then run:
 
    ```bash
-   python main.py --plot-dir results
+   pva run my_config.yaml --out results/my_run
    ```
 
-   This creates `trajectories.png` and `extinction_hist.png` in the
-   `results` directory.
+4. **Outputs**
+
+   A `pva run` produces a standard output folder containing:
+
+   - `config.normalized.yaml`
+   - `run_metadata.json` (version, config hash, seed schedule, environment)
+   - `summary.json`
+   - `trajectories.csv`
+   - `plots/trajectories.png`
+   - `plots/extinction_hist.png`
 
 ## Tips
 
-- Set `--seed` to an integer for reproducible results.
-- Use `--no-demo-noise` or `--no-env-noise` to disable stochasticity.
-- To run large numbers of replicates efficiently, consider using the
-  `joblib` library for parallelisation in future extensions.
+- For reproducibility, set `simulation.seed` in the YAML config (and keep the
+  output folder’s `run_metadata.json`).
+- If you want faster toy runs during debugging, reduce `simulation.replicates`
+  and `simulation.time_steps`.

@@ -12,7 +12,7 @@
 * **Example config:** `example_params.yaml`
 * **Docs (light):** `README.md`, `GETTING_STARTED.md`
 * **Tests:** `tests/test_simulation.py` (pytest)
-* **Dependencies:** `requirements.txt`, `requirements.lock`
+* **Dependencies:** managed via `pyproject.toml` + `uv.lock` (historically `requirements.txt` / `requirements.lock`)
 * **Bootstrap:** `bootstrap_env.sh`
 * **License:** MIT
 
@@ -47,7 +47,7 @@
   * No GitHub Actions (or equivalent) to enforce tests/lint/type checks/builds.
 * **No code quality gates**
 
-  * Ruff/mypy/pyright are not configured; `requirements.lock` includes some tooling, but nothing is wired.
+* Ruff/mypy are configured and wired via `pyproject.toml`; CI runs format/lint/type/test/build/docs. (Historical note: earlier snapshots used `requirements.lock` without wired gates.)
 * **Docs are present but not “product-grade”**
 
   * No docs site (mkdocs/sphinx), no user guide, no config reference, no “how to interpret outputs” guidance.

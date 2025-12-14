@@ -6,7 +6,8 @@ This project is intended to become an open-source, extensible alternative to pro
 
 ## Status
 
-This repository currently contains a working simulator and tests. Packaging into a pip-installable library and a stable CLI is in progress.
+MVP packaging is in place: the project is pip-installable and provides a `pva` CLI.
+See `docs/roadmap.md` for remaining scope toward a release-quality v0.1.0.
 
 ## What it does (current core model)
 
@@ -18,32 +19,35 @@ This repository currently contains a working simulator and tests. Packaging into
 * Replicate simulations and quasi-extinction metrics
 * Summary tables and basic plots
 
-## Quickstart (from source; current snapshot)
+## Quickstart (from source)
 
-1. Install dependencies (recommended: use an isolated environment).
-2. Run the simulator:
+1. Create a deterministic dev environment (recommended):
 
-   * `python main.py`
-3. Run with a YAML config:
+   ```bash
+   python -m pip install uv
+   bash bootstrap_env.sh
+   source .venv/bin/activate
+   ```
 
-   * `python main.py --config example_params.yaml`
+2. Run the canonical example config:
+
+   ```bash
+   pva run example_params.yaml --out results/example_run
+   ```
+
+3. Validate or create configs:
+
+   ```bash
+   pva init --out my_config.yaml
+   pva validate my_config.yaml
+   pva run my_config.yaml --out results/my_run
+   ```
+
 4. Run tests:
 
-   * `pytest -q`
-
-## Planned CLI (post-packaging)
-
-Once packaged, the intended workflow is:
-
-* Initialize a template config:
-
-  * `pva init --out config.yaml`
-* Validate a config:
-
-  * `pva validate config.yaml`
-* Run a simulation:
-
-  * `pva run config.yaml --out results/`
+   ```bash
+   pytest -q
+   ```
 
 ## Reproducibility
 

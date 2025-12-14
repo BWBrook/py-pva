@@ -1,0 +1,32 @@
+site_name: py-pva
+site_description: Offline-first, reproducible Population Viability Analysis (PVA) in Python
+repo_url: null
+
+docs_dir: docs
+site_dir: site
+
+nav:
+  - Home: index.md
+  - Config Reference: config_reference.md
+  - Product Brief: product_brief.md
+  - Architecture: architecture.md
+  - Workflow: workflow.md
+  - Roadmap: roadmap.md
+  - Decisions: decisions.md
+  - Release Checklist: release_checklist.md
+  - Project State (2025-12-14): project_state_14-dec-2025.md
+  - Questions for Human: questions_for_human.md
+  - Engineering Log:
+      - 2025-12-14 — Config Reference: log/2025-12-14_config-reference.md
+      - 2025-12-14 — Inherited Repo State: log/2025-12-14_inherited-repo-state.md
+      - 2025-12-14 — Tests and Gap Audit: log/2025-12-14_tests-and-gap-audit.md
+      - 2025-12-14 — MVP Packaging + CLI + Artefacts: log/2025-12-14_mvp-packaging-cli-and-artefacts.md
+      - Index: log/README.md
+
+theme:
+  name: mkdocs
+
+markdown_extensions:
+  - admonition
+  - toc:
+      permalink: true

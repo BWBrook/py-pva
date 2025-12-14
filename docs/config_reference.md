@@ -1,0 +1,212 @@
+# Config reference (MVP)
+
+This page documents the **MVP YAML configuration schema** used by:
+
+- `pva init --out config.yaml`
+- `pva validate config.yaml`
+- `pva run config.yaml --out results/`
+
+The canonical example is `example_params.yaml` in the repo root.
+
+## High-level structure
+
+A config is a YAML mapping with three top-level keys:
+
+- `simulation`: replicate/time-step settings and reproducibility controls
+- `model`: model parameters (vital rates, initial population, catastrophes)
+- `outputs`: run output preferences
+
+Example:
+
+```yaml
+simulation:
+  time_steps: 100
+  replicates: 100
+  q_threshold: 50
+  demo_noise: true
+  env_noise: true
+  seed: 12345
+
+model:
+  vital_rates: { ... }
+  population: { ... }
+  catastrophe: { ... }
+
+outputs:
+  make_plots: true
+```
+
+## `simulation`
+
+### `simulation.time_steps` (int, default: 100)
+
+Number of discrete time steps (a.k.a. “generations”) to simulate per replicate.
+
+- Must be `>= 0`.
+
+### `simulation.replicates` (int, default: 100)
+
+Number of replicate simulations to run.
+
+- Must be `> 0`.
+
+### `simulation.q_threshold` (int, default: 50)
+
+Quasi-extinction threshold. A replicate is considered “extinct” once:
+
+- `female + male <= q_threshold`
+
+and the replicate is padded with zeros for the remaining time steps in exports.
+
+- Must be `>= 0`.
+
+### `simulation.demo_noise` (bool, default: true)
+
+If `true`, demographic stochasticity is enabled (binomial survival, Poisson births).
+If `false`, survival and births are computed deterministically via rounding.
+
+### `simulation.env_noise` (bool, default: true)
+
+If `true`, environmental noise is applied to vital rates using the standard deviations
+in `model.vital_rates.env_sd_*`.
+
+### `simulation.seed` (int | null, default: null)
+
+Base seed for reproducibility.
+
+- If set, repeated runs with the same config and seed produce identical outputs.
+- If `null`, `pva run` generates a random 32-bit base seed and records it in
+  `run_metadata.json` so the run can be reproduced later.
+
+Notes:
+
+- The runner derives a **per-replicate seed schedule** from the base seed using
+  `numpy.random.SeedSequence(...).spawn(replicates)` and records the resulting
+  `replicate_seeds` in `run_metadata.json`.
+
+## `model`
+
+### `model.vital_rates`
+
+Vital rates are defined per age class.
+
+The **number of age classes** is defined by the length of `female_survival`.
+All other per-age arrays must match this length.
+
+#### Required arrays
+
+- `model.vital_rates.female_survival` (list[float])
+- `model.vital_rates.male_survival` (list[float])
+- `model.vital_rates.female_fertility` (list[float])
+- `model.vital_rates.male_fertility` (list[float]) *(present for completeness; not used in MVP reproduction logic)*
+
+Constraints:
+
+- survival probabilities must be in `[0.0, 1.0]`
+- fertility rates must be `>= 0.0`
+- all arrays must have the same length, and must contain at least 1 entry
+
+#### Environmental noise parameters
+
+- `model.vital_rates.env_sd_survival` (float, default: 0.0)
+- `model.vital_rates.env_sd_fertility` (float, default: 0.0)
+
+If `simulation.env_noise` is true and an SD is `> 0`, the engine multiplies each rate
+by a Normal(`mean=1.0`, `sd=env_sd_*`) deviate per time step and clips:
+
+- survival to `[0.0, 1.0]`
+- fertility to `>= 0.0`
+
+### `model.population`
+
+Initial population and demographic settings.
+
+#### `model.population.initial_females` / `initial_males` (list[int], required)
+
+Initial counts per age class (same length as the vital rate arrays).
+
+Constraints:
+
+- all values must be `>= 0`
+
+#### `model.population.carrying_capacity` (int | null, default: null)
+
+If set, enforces a strict population ceiling **after each generation update**:
+
+- total population is always `<= carrying_capacity`
+
+In stochastic mode (`simulation.demo_noise: true`), this is implemented using
+multinomial thinning across all sex×age buckets so the post-cap total is exactly `K`.
+
+Constraints:
+
+- if set, must be `> 0`
+
+#### `model.population.reproduction_age` (int, default: 1)
+
+Minimum age class index at which females reproduce (0-indexed).
+
+Constraints:
+
+- must be `>= 0` and `< age_classes`
+
+#### `model.population.male_birth_prop` (float, default: 0.5)
+
+Probability that a birth is male (sex ratio at birth).
+
+Constraints:
+
+- must be in `[0.0, 1.0]`
+
+### `model.catastrophe`
+
+Optional catastrophic mortality event.
+
+- `model.catastrophe.probability` (float, default: 0.0)
+- `model.catastrophe.mortality_rate` (float, default: 0.0)
+
+Constraints:
+
+- both must be in `[0.0, 1.0]`
+
+The catastrophe is considered “enabled” when **both** are `> 0.0`.
+
+## `outputs`
+
+### `outputs.make_plots` (bool, default: true)
+
+If `true`, `pva run` writes plots into `plots/` under the output directory:
+
+- `plots/trajectories.png`
+- `plots/extinction_hist.png`
+
+You can also disable plots at runtime with `pva run --no-plots`.
+
+## Legacy config schema (supported)
+
+For backwards compatibility with the early `main.py` prototype, the config loader
+also accepts a **flat** schema (top-level keys like `years`, `n_sim`, etc.).
+
+Mapping to the new schema:
+
+- `years` → `simulation.time_steps`
+- `n_sim` → `simulation.replicates`
+- `q_threshold` → `simulation.q_threshold`
+- `no_demo_noise` → `simulation.demo_noise` (inverted)
+- `no_env_noise` → `simulation.env_noise` (inverted)
+- `seed` → `simulation.seed`
+- `female_survival` → `model.vital_rates.female_survival`
+- `male_survival` → `model.vital_rates.male_survival`
+- `female_fertility` → `model.vital_rates.female_fertility`
+- `male_fertility` → `model.vital_rates.male_fertility`
+- `env_sd_survival` → `model.vital_rates.env_sd_survival`
+- `env_sd_fertility` → `model.vital_rates.env_sd_fertility`
+- `initial_females` → `model.population.initial_females`
+- `initial_males` → `model.population.initial_males`
+- `carrying_capacity` → `model.population.carrying_capacity`
+- `catastrophe_prob` → `model.catastrophe.probability`
+- `catastrophe_mort` → `model.catastrophe.mortality_rate`
+
+The legacy key `plot_dir` is accepted only to preserve old configs; plots are now
+controlled by `outputs.make_plots` and `pva run --no-plots`.
+

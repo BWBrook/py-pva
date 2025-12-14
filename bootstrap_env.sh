@@ -1,20 +1,22 @@
 #!/bin/bash
-# Create and configure the Python virtual environment for the PVA simulator.
-# This script uses python3 if python3.12 is unavailable. It installs
-# dependencies from requirements.txt via `uv pip` and freezes them into
-# requirements.lock using `uv pip freeze`.
+# Create and configure the Python virtual environment for py-pva.
+#
+# This repo uses `pyproject.toml` + `uv.lock` for deterministic installs.
+#
+# Usage:
+#   bash bootstrap_env.sh
+#   source .venv/bin/activate
+set -euo pipefail
 
-PYTHON_BIN="python3.12"
-if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
-  PYTHON_BIN="python3"
+if ! command -v uv >/dev/null 2>&1; then
+  echo "uv is required. Install with: python -m pip install uv" >&2
+  exit 2
 fi
 
-"$PYTHON_BIN" -m venv .venv
+uv venv --python 3.12 .venv
 source .venv/bin/activate
 
-pip install --upgrade pip
-uv pip install -r requirements.txt
-# Regenerate the lock file to capture exact installed versions
-uv pip freeze > requirements.lock
+# Install project + dependencies (including the 'dev' dependency group).
+uv sync --dev
 
-echo "Virtual environment created using $PYTHON_BIN."
+echo "Virtual environment created and synced (Python 3.12)."

@@ -1,0 +1,9 @@
+# Engineering log index
+
+Last updated: 2025-12-14
+
+Entries:
+- 2025-12-14_config-reference.md
+- 2025-12-14_inherited-repo-state.md
+- 2025-12-14_mvp-packaging-cli-and-artefacts.md
+- 2025-12-14_tests-and-gap-audit.md
