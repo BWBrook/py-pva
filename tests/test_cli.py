@@ -7,7 +7,7 @@ from pathlib import Path
 import yaml
 
 from pypva import cli
-from pypva.config import load_config
+from pypva.config import CURRENT_SCHEMA_VERSION, load_config
 
 
 def _write_small_config(path: Path) -> None:
@@ -63,6 +63,11 @@ def test_cli_init_validate_run(tmp_path, capsys) -> None:
     assert (out_dir / "trajectories.csv").exists()
     assert (out_dir / "risk_by_generation.csv").exists()
     assert not (out_dir / "plots").exists()
+
+    normalized_raw = yaml.safe_load(
+        (out_dir / "config.normalized.yaml").read_text(encoding="utf-8")
+    )
+    assert int(normalized_raw["schema_version"]) == CURRENT_SCHEMA_VERSION
 
     meta = json.loads((out_dir / "run_metadata.json").read_text(encoding="utf-8"))
     for key in [
@@ -128,6 +133,64 @@ def test_cli_requires_overwrite_for_non_empty_output_dir(tmp_path, capsys) -> No
 
     captured = capsys.readouterr()
     assert "use --overwrite" in captured.err
+
+
+def test_cli_migrate_writes_current_schema_and_preserves_hash(tmp_path) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+
+    migrated = tmp_path / "migrated.yaml"
+    cli.main(["migrate", str(cfg_path), "--out", str(migrated)])
+    assert migrated.exists()
+
+    migrated_raw = yaml.safe_load(migrated.read_text(encoding="utf-8"))
+    assert int(migrated_raw["schema_version"]) == CURRENT_SCHEMA_VERSION
+
+    cfg_a = load_config(cfg_path)
+    cfg_b = load_config(migrated)
+    assert cfg_a.config_hash() == cfg_b.config_hash()
+
+
+def test_cli_migrate_accepts_legacy_config(tmp_path) -> None:
+    legacy_path = tmp_path / "legacy.yaml"
+    legacy = {
+        "years": 3,
+        "n_sim": 2,
+        "q_threshold": 1,
+        "female_survival": [1.0, 1.0],
+        "male_survival": [1.0, 1.0],
+        "female_fertility": [0.0, 0.0],
+        "male_fertility": [0.0, 0.0],
+        "env_sd_survival": 0.0,
+        "env_sd_fertility": 0.0,
+        "initial_females": [10, 0],
+        "initial_males": [10, 0],
+        "carrying_capacity": None,
+        "seed": 123,
+    }
+    legacy_path.write_text(yaml.safe_dump(legacy, sort_keys=True), encoding="utf-8")
+
+    migrated = tmp_path / "migrated.yaml"
+    cli.main(["migrate", str(legacy_path), "--out", str(migrated)])
+
+    migrated_raw = yaml.safe_load(migrated.read_text(encoding="utf-8"))
+    assert int(migrated_raw["schema_version"]) == CURRENT_SCHEMA_VERSION
+    assert "simulation" in migrated_raw
+    assert "model" in migrated_raw
+
+
+def test_rejects_newer_schema_version(tmp_path) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+    raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+    raw["schema_version"] = CURRENT_SCHEMA_VERSION + 1
+    cfg_path.write_text(yaml.safe_dump(raw, sort_keys=True), encoding="utf-8")
+
+    try:
+        cli.main(["validate", str(cfg_path)])
+        raise AssertionError("Expected SystemExit")
+    except SystemExit as exc:
+        assert exc.code == 2
 
 
 def test_risk_by_generation_output_deterministic(tmp_path) -> None:

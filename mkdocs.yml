@@ -8,6 +8,7 @@ site_dir: site
 nav:
   - Home: index.md
   - Config Reference: config_reference.md
+  - Public API: public_api.md
   - Interpretation: interpretation.md
   - Product Brief: product_brief.md
   - Architecture: architecture.md
@@ -27,6 +28,8 @@ nav:
       - 2025-12-14 — PI Review ZIP Naming: log/2025-12-14_pi-review-zip-naming.md
       - 2025-12-14 — Beta Foundation: log/2025-12-14_beta-foundation-scenarios-and-risk.md
       - 2025-12-14 — Sweeps + Uncertainty + Fair Compare: log/2025-12-14_sweeps-uncertainty-fair-compare.md
+      - 2025-12-14 — Config Schema Versioning: log/2025-12-14_config-schema-versioning.md
+      - 2025-12-14 — Public API + CI Smoke: log/2025-12-14_public-api-and-ci-smoke.md
       - Index: log/README.md
 
 theme:

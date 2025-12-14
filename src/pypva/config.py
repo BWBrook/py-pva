@@ -14,6 +14,9 @@ class ConfigError(ValueError):
     """Raised when a configuration file is invalid."""
 
 
+CURRENT_SCHEMA_VERSION = 1
+
+
 def _require(condition: bool, message: str) -> None:
     if not condition:
         raise ConfigError(message)
@@ -183,12 +186,20 @@ class ParameterUncertaintyConfig:
 class PVAConfig:
     simulation: SimulationConfig
     model: ModelConfig
+    schema_version: int = CURRENT_SCHEMA_VERSION
     outputs: OutputsConfig = dataclasses.field(default_factory=OutputsConfig)
     uncertainty: ParameterUncertaintyConfig = dataclasses.field(
         default_factory=ParameterUncertaintyConfig
     )
 
     def validate(self) -> None:
+        _require(
+            self.schema_version == CURRENT_SCHEMA_VERSION,
+            (
+                f"schema_version {self.schema_version} is not supported by this build "
+                f"(expected {CURRENT_SCHEMA_VERSION})"
+            ),
+        )
         self.simulation.validate()
         self.model.validate()
         self.uncertainty.validate()
@@ -206,6 +217,7 @@ class PVAConfig:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "schema_version": int(self.schema_version),
             "simulation": dataclasses.asdict(self.simulation),
             "model": {
                 "vital_rates": dataclasses.asdict(self.model.vital_rates),
@@ -318,7 +330,23 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
     if "simulation" not in data and "model" not in data:
         return _from_legacy_dict(data)
 
-    _require_keys(data, {"simulation", "model", "outputs", "uncertainty"}, context="config")
+    _require_keys(
+        data, {"schema_version", "simulation", "model", "outputs", "uncertainty"}, context="config"
+    )
+
+    schema_version_raw = data.get("schema_version", CURRENT_SCHEMA_VERSION)
+    try:
+        schema_version = int(schema_version_raw)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError("schema_version: expected an integer") from exc
+    _require(schema_version >= 1, "schema_version must be >= 1")
+    _require(
+        schema_version <= CURRENT_SCHEMA_VERSION,
+        (
+            f"schema_version {schema_version} is newer than supported "
+            f"({CURRENT_SCHEMA_VERSION}); please upgrade py-pva"
+        ),
+    )
 
     sim_raw = data.get("simulation", {})
     if not isinstance(sim_raw, dict):
@@ -432,6 +460,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
     )
 
     cfg = PVAConfig(
+        schema_version=CURRENT_SCHEMA_VERSION,
         simulation=sim,
         model=ModelConfig(vital_rates=vital, population=pop, catastrophe=cat),
         outputs=outputs,

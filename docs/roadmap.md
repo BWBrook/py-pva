@@ -209,6 +209,33 @@ These items are required before calling `0.1.0` “release quality” (beyond �
 * Config schema versioning strategy implemented.
 * Cross-platform install smoke tests exist in CI.
 
+### Concrete 1.0 task breakdown (engineer-facing)
+
+These tasks define the concrete work needed to reach the 1.0 stop conditions.
+
+**Config schema versioning + migrations**
+
+- [x] Add an explicit top-level `schema_version` field to configs (assume `1` if missing).
+- [x] Implement a migration pipeline `schema_version -> current`:
+  - [x] reject configs with a higher schema version than supported (with a clear error),
+  - [x] keep migrations deterministic and auditable.
+- [x] Add `pva migrate <in.yaml> --out <out.yaml>` to write an upgraded config.
+- [x] Add tests covering:
+  - [x] legacy config import still works,
+  - [x] missing `schema_version` still works (treated as v1),
+  - [x] `pva migrate` produces a valid config and preserves semantics,
+  - [x] normalized config export includes `schema_version`.
+
+**Public API stability**
+
+- [x] Define and document the supported public API surface (`pypva.*`).
+- [x] Add a small compatibility test that imports and exercises the public API.
+
+**Cross-platform install smoke tests**
+
+- [x] Add a CI smoke job that installs and runs `pva --help` on Linux/macOS/Windows.
+- [x] Keep runtime offline-first (no network access assumed by `pva`).
+
 ## Backlog (explicitly not MVP unless promoted)
 
 * Metapopulation structure (multiple subpopulations + dispersal)

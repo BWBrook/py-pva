@@ -4,8 +4,10 @@ Last updated: 2025-12-14
 
 Entries:
 - 2025-12-14_config-reference.md
+- 2025-12-14_config-schema-versioning.md
 - 2025-12-14_inherited-repo-state.md
 - 2025-12-14_mvp-packaging-cli-and-artefacts.md
+- 2025-12-14_public-api-and-ci-smoke.md
 - 2025-12-14_pi-round1-release-hardening.md
 - 2025-12-14_pi-round1-artefact-refresh.md
 - 2025-12-14_pi-review-zip-naming.md

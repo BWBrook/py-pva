@@ -120,7 +120,7 @@ Interpretation tip:
 
 To reproduce a run exactly, keep:
 
-- the YAML config (or `config.normalized.yaml`)
+- the YAML config (or, preferably, `config.normalized.yaml`)
 - the base seed recorded in `run_metadata.json`
 
 The run metadata includes:
@@ -129,6 +129,11 @@ The run metadata includes:
 - `config_hash`
 - `base_seed` and `replicate_seeds`
 - python/platform/numpy/pandas versions
+
+Note:
+
+- `config.normalized.yaml` is written in the *current* config schema and includes `schema_version`. If you have an
+  older config, use `pva migrate` to rewrite it into the current schema before long-term archiving.
 
 ## Responsible use
 

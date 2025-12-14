@@ -170,8 +170,22 @@ deterministic, and preserves common random numbers for fair scenario comparisons
 **Rationale:** Parameter sensitivity screening is a core practitioner workflow; implementing it as a first-class CLI
 command keeps the workflow reproducible and shareable.
 
+## 2025-12-14 — Config schema versioning (`schema_version`) and migration command
+
+**Decision:** Add a top-level integer `schema_version` to YAML configs (current supported version: `1`) and provide
+`pva migrate` to rewrite configs into the current schema.
+
+* If `schema_version` is omitted, treat the config as the current supported schema.
+* If a config declares a newer `schema_version` than supported, fail fast with a clear error.
+* Legacy flat configs (pre-`simulation`/`model` structure) are treated as an older format and can be rewritten into
+  the current schema via `pva migrate`.
+
+**Rationale:** Schema versioning provides an explicit, auditable upgrade path as the config evolves, reduces the risk
+of silent misinterpretation, and supports long-term reproducibility (archived `config.normalized.yaml` includes the
+schema version used by the toolchain).
+
 ## Open decisions (to resolve later)
 
-* Config schema versioning strategy (how to migrate configs across versions)
+* Config schema migration policy beyond v1 (support window, breaking vs non-breaking schema changes)
 * Whether to keep `pandas` as a required dependency vs optional extra
 * Output formats (CSV vs Parquet; single file vs per-replicate files)

@@ -46,6 +46,13 @@ See `docs/roadmap.md` for current milestone scope (MVP → Beta).
    pva run my_config.yaml --out results/my_run
    ```
 
+   If you have an older config from the early prototype (flat keys like `years`, `n_sim`), rewrite it into the
+   current schema with:
+
+   ```bash
+   pva migrate legacy.yaml --out migrated.yaml
+   ```
+
 4. Run tests:
 
    ```bash

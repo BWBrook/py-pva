@@ -33,6 +33,13 @@ def _build_parser() -> argparse.ArgumentParser:
     val_p = sub.add_parser("validate", help="Validate a config file.")
     val_p.add_argument("config", help="Path to YAML config.")
 
+    mig_p = sub.add_parser("migrate", help="Rewrite a config into the current schema.")
+    mig_p.add_argument("config", help="Path to YAML config (legacy or current).")
+    mig_p.add_argument("--out", required=True, help="Path to write the migrated config YAML.")
+    mig_p.add_argument(
+        "--force", action="store_true", help="Overwrite the output file if it exists."
+    )
+
     run_p = sub.add_parser("run", help="Run a PVA simulation from a YAML config.")
     run_p.add_argument("config", help="Path to YAML config.")
     run_p.add_argument("--out", required=True, help="Output directory for standardized artefacts.")
@@ -222,6 +229,27 @@ def main(argv: list[str] | None = None) -> None:
                 "Note: simulation.seed is null; `pva run` will generate a base seed and record it.",
                 file=sys.stderr,
             )
+        return
+
+    if args.command == "migrate":
+        out_path = Path(args.out)
+        if out_path.exists() and not args.force:
+            print(f"Refusing to overwrite existing file (use --force): {out_path}", file=sys.stderr)
+            raise SystemExit(3)
+
+        try:
+            cfg = load_config(args.config)
+        except ConfigError as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(2) from exc
+
+        try:
+            write_yaml(cfg, out_path)
+        except OSError as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(3) from None
+
+        print(str(out_path))
         return
 
     if args.command == "run":

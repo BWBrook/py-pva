@@ -4,6 +4,7 @@ This page documents the **MVP YAML configuration schema** used by:
 
 - `pva init --out config.yaml`
 - `pva validate config.yaml`
+- `pva migrate config.yaml --out migrated.yaml`
 - `pva run config.yaml --out results/`
 - `pva compare config_a.yaml config_b.yaml --out comparison/`
 - `pva sweep config.yaml --param ... --values ... --out sweep/`
@@ -12,8 +13,9 @@ The canonical example is `example_params.yaml` in the repo root.
 
 ## High-level structure
 
-A config is a YAML mapping with three top-level keys:
+A config is a YAML mapping with these top-level keys:
 
+- `schema_version`: config schema version (int)
 - `simulation`: replicate/time-step settings and reproducibility controls
 - `model`: model parameters (vital rates, initial population, catastrophes)
 - `outputs`: run output preferences
@@ -22,6 +24,8 @@ A config is a YAML mapping with three top-level keys:
 Example:
 
 ```yaml
+schema_version: 1
+
 simulation:
   time_steps: 100
   replicates: 100
@@ -42,6 +46,20 @@ uncertainty:
   enabled: false
   sd_survival: 0.0
   sd_fertility: 0.0
+```
+
+## `schema_version`
+
+`schema_version` is an integer that version-controls the YAML schema.
+
+- If omitted, py-pva assumes the current supported schema version.
+- If a config declares a **newer** schema version than the installed py-pva supports, py-pva fails fast with a
+  clear error.
+
+To rewrite an older config into the current schema (including filling default sections/fields), use:
+
+```bash
+pva migrate config.yaml --out migrated.yaml
 ```
 
 ## `simulation`
@@ -271,6 +289,12 @@ One row per generation with decision-ready summaries:
 
 For backwards compatibility with the early `main.py` prototype, the config loader
 also accepts a **flat** schema (top-level keys like `years`, `n_sim`, etc.).
+
+To convert a legacy config into the current structured schema, use:
+
+```bash
+pva migrate legacy.yaml --out migrated.yaml
+```
 
 Mapping to the new schema:
 

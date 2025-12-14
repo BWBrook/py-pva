@@ -13,6 +13,7 @@ breaking changes as the API stabilizes).
   - per-point outputs under `points/`
   - `sweep_summary.csv` + `.json`
   - a plot of quasi-extinction probability vs swept parameter (numeric sweeps)
+- New CLI command `pva migrate` to rewrite legacy/current configs into the current schema (adds `schema_version`).
 - Optional parameter uncertainty (`uncertainty.*`) sampled once per replicate, distinct from environmental noise.
 - `pva compare` fair-comparison default (common random numbers) with deterministic seed derivation and `--independent-seeds`.
 - Validation pack additions: deterministic toy matrix equivalence and additional edge-case tests.
@@ -20,6 +21,7 @@ breaking changes as the API stabilizes).
 ### Changed
 
 - Config schema now includes an `uncertainty` section (defaults to disabled).
+- Config schema now supports top-level `schema_version` for explicit, auditable migrations.
 
 ## 0.2.0 — 2025-12-14 (internal milestone)
 
