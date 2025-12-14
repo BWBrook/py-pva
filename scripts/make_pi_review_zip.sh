@@ -10,6 +10,12 @@ if [[ "${1:-}" == "--out" ]]; then
   shift 2
 fi
 
+# Remove common caches so they never end up in the review bundle.
+# (We keep `.venv/` untouched and exclude it via `zip -x` below.)
+find . -type d -name '__pycache__' -not -path './.venv/*' -prune -exec rm -rf '{}' +
+find . -type f -name '*.pyc' -not -path './.venv/*' -delete
+rm -rf .pytest_cache .ruff_cache .mypy_cache
+
 DATE_UTC="$(date -u +%Y-%m-%d)"
 
 VERSION=""
@@ -41,6 +47,8 @@ zip -r "${ZIP_PATH}" . \
   -x '.git/*' \
   -x '.venv/*' \
   -x '__pycache__/*' \
+  -x '*/__pycache__/*' \
+  -x '*/__pycache__/' \
   -x '*.pyc' \
   -x '.pytest_cache/*' \
   -x '.ruff_cache/*' \

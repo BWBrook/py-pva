@@ -106,6 +106,7 @@ dmypy.json
 # Local runs / artefacts
 artefacts/
 py-pva_pi-review_*.zip
+py-pva_pi-review_*.zip.sha256
 
 # OS/editor misc
 .DS_Store
