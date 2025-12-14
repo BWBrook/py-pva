@@ -67,8 +67,77 @@ Practical approach:
 
 Notes:
 
+- The exported `female`/`male` counts are **totals across all classes** (age classes or stages).
+  Class-by-class exports are not yet part of the standardized artefact set.
 - After a replicate reaches quasi-extinction, the remaining time steps are padded with zeros in exports.
 - If you set a carrying capacity `K`, totals are strictly bounded: `total <= K`.
+
+## Metapopulation outputs (multi-patch runs)
+
+If the config uses `model.metapopulation`, the run directory includes additional artefacts that describe patch-level
+dynamics and metapop “occupancy” outcomes.
+
+### Patch trajectories (`patch_trajectories.csv`)
+
+`patch_trajectories.csv` is a tidy table with columns:
+
+- `replicate`: replicate index (0-based)
+- `generation`: time step index (0..time_steps)
+- `patch`: patch name
+- `enabled`: `1` if the patch is enabled at that generation, else `0`
+- `carrying_capacity`: patch carrying capacity `K` at that generation (blank if unlimited / `null`)
+- `female`, `male`, `total`: patch population counts
+
+Notes:
+
+- When a patch is disabled (`enabled=0`), its population is forced to zero and it cannot receive immigrants.
+- This export gives you the *effective* `K` that was used in the simulation (including any habitat updates and any
+  carrying-capacity uncertainty multiplier, if enabled).
+
+### Patch extinction risk over time (`patch_risk_by_generation.csv`)
+
+This is a decision-ready summary per patch and per generation.
+
+Key fields:
+
+- `fraction_extinct`: fraction of replicates where the patch has `total <= extinction_threshold`
+- `extinction_threshold`: currently exported as `0` (literal patch extinction)
+- `mean_total`, `median_total`, and quantiles of total population size within the patch
+
+Important terminology note:
+
+- Patch “extinction” here means **no individuals remain in the patch** (`total == 0`), not global quasi-extinction.
+
+### Metapopulation occupancy over time (`occupancy_by_generation.csv`)
+
+Occupancy is defined here as a patch having `total > 0`.
+
+The table summarizes, at each generation:
+
+- `mean_occupied_patches` / `median_occupied_patches`: how many patches are occupied
+- `mean_fraction_patches_occupied`: occupied-patches count divided by total number of patches
+- `mean_enabled_patches`: how many patches are enabled (useful when habitat enable/disable schedules are used)
+- `mean_fraction_enabled_patches_occupied`: occupied divided by enabled (NaN if no patches are enabled)
+- `fraction_all_extinct`: fraction of replicates where **no patches are occupied**
+
+Interpretation tip:
+
+- Use `mean_fraction_enabled_patches_occupied` when patches can be disabled (habitat removal), so you don’t confuse
+  “no habitat available” with “metapopulation extinction”.
+
+### Colonization events (`patch_colonization_events.csv`)
+
+This file lists detected colonization events as:
+
+> a transition from `total <= 0` to `total > 0` in a patch.
+
+It contains one row per event:
+
+- `replicate`
+- `patch`
+- `generation`
+
+This supports “recolonization” dynamics emerging from dispersal without requiring a separate colonization model.
 
 ## Risk over time (`risk_by_generation.csv`)
 
@@ -99,13 +168,13 @@ py-pva supports two distinct sources of variability:
 
 These are not interchangeable and should be interpreted differently in decision contexts.
 
-### How to configure parameter uncertainty (schema v2)
+### How to configure parameter uncertainty (schema v6)
 
 Parameter uncertainty is expressed as **positive multipliers around 1.0** that are sampled once per replicate:
 
 - `uncertainty.survival_multiplier` (applied to female+male survival arrays)
 - `uncertainty.fertility_multiplier` (applied to female+male fertility arrays)
-- `uncertainty.carrying_capacity_multiplier` (applied to `K` if `model.population.carrying_capacity` is set)
+- `uncertainty.carrying_capacity_multiplier` (applied to `K` where configured: single-pop or per patch)
 
 Example:
 
@@ -143,6 +212,12 @@ If plotting is enabled, you will also see:
 - `plots/extinction_hist.png`: a histogram of **time to quasi-extinction** (or extinction when `q_threshold==0`).
 - `plots/risk_over_time.png`: the fraction of replicates at/below the threshold by generation.
 
+For metapopulation runs, additional plots are produced:
+
+- `plots/patch_extinction_risk_over_time.png`: per-patch extinction curves (`total == 0`).
+- `plots/occupancy_over_time.png`: mean number of occupied patches over time.
+- `plots/patch_carrying_capacity_over_time.png`: `K` over time by patch (shown for replicate 0).
+
 ## Regenerating plots (`pva report`)
 
 If you have a run folder but plots are missing (or you want to regenerate them), use:
@@ -152,7 +227,7 @@ pva report <run_dir>
 ```
 
 This recreates the standard `plots/` outputs from `trajectories.csv`, `summary.json`, and `risk_by_generation.csv`
-without rerunning simulations.
+(and `patch_trajectories.csv` when present) without rerunning simulations.
 
 To write a self-contained report folder elsewhere:
 

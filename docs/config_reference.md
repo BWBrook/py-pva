@@ -26,7 +26,7 @@ A config is a YAML mapping with these top-level keys:
 Example:
 
 ```yaml
-schema_version: 2
+schema_version: 6
 
 simulation:
   time_steps: 100
@@ -37,8 +37,10 @@ simulation:
   seed: 12345
 
 model:
+  structure:
+    kind: age
   vital_rates: { ... }
-  population: { ... }
+  population: { ... }  # or metapopulation: { ... }
   catastrophe: { ... }
 
 outputs:
@@ -61,8 +63,9 @@ uncertainty:
 
 Notes:
 
-- The current schema is `2`.
-- Schema `1` configs are still accepted and will be migrated to schema `2` during loading and by `pva migrate`.
+- The current schema is `6`.
+- Schema `1`–`5` configs are still accepted and will be migrated to schema `6`
+  during loading and by `pva migrate`.
 
 To rewrite an older config into the current schema (including filling default sections/fields), use:
 
@@ -120,12 +123,37 @@ Notes:
 
 ## `model`
 
+### `model.structure`
+
+Controls whether the model is **age-structured** (Leslie-like) or **stage-structured**
+(Lefkovitch-like).
+
+Fields:
+
+- `model.structure.kind` (str, default: `age`)
+  - allowed: `age`, `stage`
+- `model.structure.stages` (list[str] | null, default: null)
+  - optional human-readable names for stages (only meaningful when `kind: stage`)
+
+Notes:
+
+- Age and stage models share the same internal stepping logic; the structure is determined
+  by the configured vital rates.
+- When `kind: stage`, you provide an explicit transition matrix (see below).
+
 ### `model.vital_rates`
 
-Vital rates are defined per age class.
+Vital rates are defined either:
 
-The **number of age classes** is defined by the length of `female_survival`.
-All other per-age arrays must match this length.
+- per **age class** (`model.structure.kind: age`), or
+- per **stage** (`model.structure.kind: stage`).
+
+The number of classes/stages is defined by the length/shape of the vital rate inputs.
+
+#### Age-structured vital rates (`kind: age`)
+
+The number of age classes is defined by the length of `female_survival`. All other
+per-age arrays must match this length.
 
 #### Required arrays
 
@@ -151,13 +179,56 @@ by a Normal(`mean=1.0`, `sd=env_sd_*`) deviate per time step and clips:
 - survival to `[0.0, 1.0]`
 - fertility to `>= 0.0`
 
+#### Stage-structured vital rates (`kind: stage`)
+
+When `model.structure.kind: stage`, you specify survival+transition probabilities as
+an **unconditional transition matrix** `T` plus fertility.
+
+Required keys:
+
+- `model.vital_rates.female_transition_matrix` (list[list[float]])
+- `model.vital_rates.male_transition_matrix` (list[list[float]])
+- `model.vital_rates.female_fertility` (list[float])
+- `model.vital_rates.male_fertility` (list[float])
+- `model.vital_rates.env_sd_survival` (float, default: 0.0)
+- `model.vital_rates.env_sd_fertility` (float, default: 0.0)
+
+Matrix semantics (important):
+
+- `T[i][j]` is the probability that an individual in class/stage `j`
+  **survives and ends** in class/stage `i` after one time step.
+- Each column sum must be in `[0, 1]`:
+  - the residual `1 - sum(T[:, j])` is the probability of death from class `j`.
+
+Orientation:
+
+- Columns are **origin** class/stage, rows are **destination** class/stage.
+
+Example (2 stages: juvenile → adult, adult stasis):
+
+```yaml
+model:
+  structure: {kind: stage, stages: [juvenile, adult]}
+  vital_rates:
+    female_transition_matrix:
+      - [0.0, 0.0]  # to juvenile
+      - [1.0, 1.0]  # to adult
+    male_transition_matrix:
+      - [0.0, 0.0]
+      - [1.0, 1.0]
+    female_fertility: [0.0, 2.0]
+    male_fertility: [0.0, 0.0]
+    env_sd_survival: 0.05
+    env_sd_fertility: 0.10
+```
+
 ### `model.population`
 
 Initial population and demographic settings.
 
 #### `model.population.initial_females` / `initial_males` (list[int], required)
 
-Initial counts per age class (same length as the vital rate arrays).
+Initial counts per class (same number of classes as the vital rate definition).
 
 Constraints:
 
@@ -171,7 +242,7 @@ If set, enforces a strict population ceiling **after each generation update**:
 
 The exact density feedback depends on `model.population.density_dependence`:
 
-- `posthoc_cap` (default): multinomial thinning across all sex×age buckets so the post-cap total is exactly `K`
+- `posthoc_cap` (default): multinomial thinning across all sex×class buckets so the post-cap total is exactly `K`
 - `births_cap`: births are limited to the remaining capacity after survival; if totals still exceed `K`
   (e.g., initial population already exceeds `K`), the engine falls back to post-hoc thinning to enforce the bound
 
@@ -185,7 +256,7 @@ Controls *how* carrying capacity `K` is enforced when `model.population.carrying
 
 Allowed values:
 
-- `posthoc_cap` — strict post-hoc thinning across all individuals (sex×age buckets)
+- `posthoc_cap` — strict post-hoc thinning across all individuals (sex×class buckets)
 - `births_cap` — limit births to remaining capacity after survival (birth-limited density dependence)
 
 Notes:
@@ -196,9 +267,23 @@ Notes:
 
 Minimum age class index at which females reproduce (0-indexed).
 
+Notes:
+
+- If `model.population.reproduction_stages` is set, `reproduction_age` is ignored.
+
 Constraints:
 
 - must be `>= 0` and `< age_classes`
+
+#### `model.population.reproduction_stages` (list[int] | null, default: null)
+
+Optional explicit list of class indices at which females reproduce.
+
+This is the recommended way to configure reproduction for **stage-structured** models.
+
+Constraints:
+
+- if set, must be a non-empty list of indices in `[0, classes)`
 
 #### `model.population.male_birth_prop` (float, default: 0.5)
 
@@ -207,6 +292,120 @@ Probability that a birth is male (sex ratio at birth).
 Constraints:
 
 - must be in `[0.0, 1.0]`
+
+### `model.metapopulation`
+
+Metapopulation mode: multiple patches with patch-specific populations, carrying capacities, dispersal, and optional
+synchrony/habitat dynamics.
+
+Important:
+
+- A config must set **exactly one** of:
+  - `model.population` (single-population), or
+  - `model.metapopulation` (multi-patch metapopulation).
+
+#### `model.metapopulation.patches` (list[patch], required)
+
+List of patches. Patch names must be unique.
+
+Each patch is a mapping with:
+
+- `name` (str, required): unique patch identifier.
+- `enabled` (bool, default: true): whether the patch exists at generation 0.
+- `population` (mapping, required): patch population config (same fields as `model.population`, but nested).
+- `habitat` (mapping, optional): patch habitat dynamics.
+
+Example:
+
+```yaml
+model:
+  metapopulation:
+    patches:
+      - name: patch_a
+        enabled: true
+        population:
+          initial_females: [50, 10]
+          initial_males: [50, 10]
+          carrying_capacity: 200
+          density_dependence: posthoc_cap
+          reproduction_age: 1
+          male_birth_prop: 0.5
+        habitat:
+          updates:
+            - generation: 10
+              carrying_capacity: 150
+            - generation: 20
+              enabled: false
+```
+
+#### `model.metapopulation.patches[].habitat.updates` (list[update], default: empty)
+
+Time-varying patch habitat settings.
+
+Each update is a mapping with:
+
+- `generation` (int, required): generation index at which the update is applied (must be `>= 0`).
+- `carrying_capacity` (int | null, optional): new `K` to apply from this generation onward (if set, must be `> 0`).
+- `enabled` (bool | null, optional): toggle whether the patch is enabled from this generation onward.
+
+Constraints:
+
+- At least one of `carrying_capacity` or `enabled` must be set in each update.
+- Each generation can appear at most once per patch (no duplicate update generations).
+
+Notes:
+
+- Updates are applied at the **start** of the generation (before demography/dispersal).
+- When a patch is disabled, its population is forced to zero and it cannot receive immigrants.
+
+#### `model.metapopulation.dispersal` (mapping, required)
+
+Dispersal is configured via:
+
+- `emigration_rate_by_class` (list[float], required): per-class probability of attempting to emigrate each generation.
+  - length must match number of classes (ages or stages).
+  - each entry must be in `[0.0, 1.0]`
+- `destination_matrix` (list[list[float]], required): row-stochastic matrix of destination probabilities.
+  - shape must be `n_patches x n_patches`
+  - each row must sum to 1.0
+
+Semantics:
+
+- For each patch (origin) and class, individuals are split into:
+  - “stayers” (remain in origin), and
+  - “migrants” (choose a destination patch by the corresponding destination-matrix row).
+
+#### `model.metapopulation.env_correlation` (float, default: 0.0)
+
+Controls correlation in environmental noise **across patches** when `simulation.env_noise: true`.
+
+- `0.0`: patch environments are independent.
+- `1.0`: environments are perfectly synchronous across patches.
+
+Constraints:
+
+- must be in `[0.0, 1.0]`
+
+Notes:
+
+- This affects only environmental noise applied via `model.vital_rates.env_sd_*`.
+
+#### `model.metapopulation.regional_catastrophes` (list[region], default: empty)
+
+Optional list of regional catastrophe events that affect multiple patches together.
+
+Each region is a mapping with:
+
+- `name` (str, required)
+- `patches` (list[str], required): patch names in the region
+- `probability` (float, required): per-generation probability of the regional event
+- `mortality_rate` (float, required): mortality applied to affected patches when the event triggers
+
+Constraints:
+
+- `patches` must be a non-empty list of known patch names.
+- Regions must not overlap (a patch may appear in at most one regional-catastrophe definition).
+- `probability` and `mortality_rate` must be in `[0.0, 1.0]`.
 
 ### `model.catastrophe`
 
@@ -231,6 +430,12 @@ If `true`, `pva run` writes plots into `plots/` under the output directory:
 - `plots/extinction_hist.png`
 - `plots/risk_over_time.png`
 
+If the config is a **metapopulation** (`model.metapopulation`), additional plots are written:
+
+- `plots/patch_extinction_risk_over_time.png`
+- `plots/occupancy_over_time.png`
+- `plots/patch_carrying_capacity_over_time.png`
+
 You can also disable plots at runtime with `pva run --no-plots`.
 
 ## `uncertainty` (parameter uncertainty; optional)
@@ -252,7 +457,7 @@ Each multiplier can be configured as a small distribution spec:
 
 - `uncertainty.survival_multiplier` — applied to both female and male survival arrays
 - `uncertainty.fertility_multiplier` — applied to both female and male fertility arrays
-- `uncertainty.carrying_capacity_multiplier` — applied to `model.population.carrying_capacity` (if set)
+- `uncertainty.carrying_capacity_multiplier` — applied to carrying capacity `K` (single-pop or per-patch, if set)
 
 Each multiplier is sampled **once per replicate** (from a dedicated RNG stream derived from the replicate seed)
 and then held fixed across time steps.
@@ -287,8 +492,9 @@ Notes / constraints:
 - Survival probabilities are clipped to `[0.0, 1.0]` after applying the multiplier.
 - Fertility rates are clipped to `>= 0.0` after applying the multiplier.
 - Carrying capacity is scaled as `round(K * multiplier)` and clamped to `>= 1`.
-- If `model.population.carrying_capacity` is `null`, then `carrying_capacity_multiplier`
-  must be the identity (`{dist: fixed, value: 1.0}`), otherwise the config is rejected.
+- If **no** carrying capacity is configured anywhere (single-pop `K` is `null`, or all patch `K` values are `null`),
+  then `carrying_capacity_multiplier` must be the identity (`{dist: fixed, value: 1.0}`), otherwise the config is
+  rejected.
 
 ## Standard run output artefacts (produced by `pva run`)
 
@@ -299,6 +505,13 @@ Every run output directory contains:
 - `summary.json`
 - `trajectories.csv`
 - `risk_by_generation.csv`
+
+If the config is a **metapopulation** (`model.metapopulation`), it also contains:
+
+- `patch_trajectories.csv`
+- `patch_risk_by_generation.csv`
+- `occupancy_by_generation.csv`
+- `patch_colonization_events.csv`
 
 If plots are enabled, it also contains:
 

@@ -72,11 +72,11 @@ The long-run goal is a credible open-source replacement for mainstream PVA workf
 
 ## Metapopulation + stage structure core (RAMAS-class foundations) (0.4.x line)
 
-- [ ] **WP-010**: Stage-structured support (Lefkovitch) alongside age-structured (Leslie); unify internals
-- [ ] **WP-011**: Metapopulation engine v1 (patches + dispersal + recolonization + patch-specific K)
-- [ ] **WP-012**: Spatial environmental correlation + regional catastrophes (synchrony across patches)
-- [ ] **WP-013**: Habitat dynamics v1 (time-varying K per patch; optional patch enable/disable schedule)
-- [ ] **WP-014**: Metapop outputs v1 (occupancy risk, per-patch extinction, metapop abundance summaries)
+- [x] **WP-010**: Stage-structured support (Lefkovitch) alongside age-structured (Leslie); unify internals
+- [x] **WP-011**: Metapopulation engine v1 (patches + dispersal + recolonization + patch-specific K)
+- [x] **WP-012**: Spatial environmental correlation + regional catastrophes (synchrony across patches)
+- [x] **WP-013**: Habitat dynamics v1 (time-varying K per patch; optional patch enable/disable schedule)
+- [x] **WP-014**: Metapop outputs v1 (occupancy risk, per-patch extinction, metapop abundance summaries)
 
 ## Management actions (Vortex-class workflow) (0.5.x line)
 

@@ -14,6 +14,8 @@ Entries:
 - 2025-12-14_wp004-validation-pack-v1.md
 - 2025-12-14_wp005-results-reader-report-command.md
 - 2025-12-14_wp006-global-sensitivity-analysis-prcc.md
+- 2025-12-14_wp010-stage-structure-unify-internals.md
+- 2025-12-14_wp011-014-metapopulation-core.md
 - 2025-12-14_pi-round1-release-hardening.md
 - 2025-12-14_pi-round1-artefact-refresh.md
 - 2025-12-14_pi-review-zip-naming.md

@@ -37,6 +37,8 @@ nav:
       - 2025-12-14 — WP-004 Validation Pack: log/2025-12-14_wp004-validation-pack-v1.md
       - 2025-12-14 — WP-005 Results Reader: log/2025-12-14_wp005-results-reader-report-command.md
       - 2025-12-14 — WP-006 Global Sensitivity: log/2025-12-14_wp006-global-sensitivity-analysis-prcc.md
+      - 2025-12-14 — WP-010 Stage Structure: log/2025-12-14_wp010-stage-structure-unify-internals.md
+      - 2025-12-14 — WP-011..014 Metapopulation Core: log/2025-12-14_wp011-014-metapopulation-core.md
       - Index: log/README.md
 
 theme:

@@ -26,7 +26,21 @@ class Catastrophe:
         """Apply the catastrophe in-place to the given population arrays."""
         if not self.occurs(rng):
             return
+        self.apply_mortality(female, male, rng=rng, demo_noise=demo_noise)
 
+    def apply_mortality(
+        self,
+        female: np.ndarray,
+        male: np.ndarray,
+        *,
+        rng: np.random.Generator,
+        demo_noise: bool = True,
+    ) -> None:
+        """Apply mortality deterministically/stochastically (no event draw).
+
+        This is used for regional catastrophes where the event draw is shared across
+        multiple patches, but survival is still applied independently within each patch.
+        """
         survival_fraction = 1.0 - self.mortality_rate
         for i in range(len(female)):
             if demo_noise:

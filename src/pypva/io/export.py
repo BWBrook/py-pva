@@ -8,7 +8,12 @@ from pathlib import Path
 import numpy as np
 
 from ..config import PVAConfig
-from ..metrics import risk_by_generation_from_result
+from ..metrics import (
+    occupancy_by_generation,
+    patch_colonization_events_from_result,
+    patch_risk_by_generation_from_result,
+    risk_by_generation_from_result,
+)
 from ..result import PVAResult
 
 
@@ -34,6 +39,9 @@ def write_run_outputs(
     make_plots: bool = True,
 ) -> Path:
     out_dir = out_dir.resolve()
+    patch_names: list[str] | None = None
+    if config.model.metapopulation is not None:
+        patch_names = [p.name for p in config.model.metapopulation.patches]
     if out_dir.exists():
         if not out_dir.is_dir():
             raise ValueError(f"Output path exists and is not a directory: {out_dir}")
@@ -65,19 +73,94 @@ def write_run_outputs(
                     [replicate, int(row.generation), int(row.female), int(row.male), int(row.total)]
                 )
 
+    if result.patch_trajectories is not None:
+        patch_path = out_dir / "patch_trajectories.csv"
+        with patch_path.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(
+                [
+                    "replicate",
+                    "generation",
+                    "patch",
+                    "enabled",
+                    "carrying_capacity",
+                    "female",
+                    "male",
+                    "total",
+                ]
+            )
+            for replicate, df in enumerate(result.patch_trajectories):
+                for row in df.itertuples(index=False):
+                    enabled = 1
+                    if hasattr(row, "enabled"):
+                        enabled = 1 if bool(row.enabled) else 0
+
+                    cap = None
+                    if hasattr(row, "carrying_capacity"):
+                        cap = row.carrying_capacity
+                    writer.writerow(
+                        [
+                            replicate,
+                            int(row.generation),
+                            str(row.patch),
+                            enabled,
+                            "" if cap is None else int(cap),
+                            int(row.female),
+                            int(row.male),
+                            int(row.total),
+                        ]
+                    )
+
     risk_df = risk_by_generation_from_result(result)
     risk_path = out_dir / "risk_by_generation.csv"
     with risk_path.open("w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(list(risk_df.columns))
         for row in risk_df.itertuples(index=False):
-            out_row: list[object] = []
+            risk_row: list[object] = []
             for value in row:
                 if isinstance(value, (float, np.floating)):
-                    out_row.append(_fmt_float(float(value)))
+                    risk_row.append(_fmt_float(float(value)))
                 else:
-                    out_row.append(value)
-            writer.writerow(out_row)
+                    risk_row.append(value)
+            writer.writerow(risk_row)
+
+    if result.patch_trajectories is not None and patch_names is not None:
+        patch_risk_df = patch_risk_by_generation_from_result(result, patch_names=patch_names)
+        patch_risk_path = out_dir / "patch_risk_by_generation.csv"
+        with patch_risk_path.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(list(patch_risk_df.columns))
+            for row in patch_risk_df.itertuples(index=False):
+                patch_row: list[object] = []
+                for value in row:
+                    if isinstance(value, (float, np.floating)):
+                        patch_row.append(_fmt_float(float(value)))
+                    else:
+                        patch_row.append(value)
+                writer.writerow(patch_row)
+
+        occ_df = occupancy_by_generation(result.patch_trajectories, patch_names=patch_names)
+        occ_path = out_dir / "occupancy_by_generation.csv"
+        with occ_path.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(list(occ_df.columns))
+            for row in occ_df.itertuples(index=False):
+                occ_row: list[object] = []
+                for value in row:
+                    if isinstance(value, (float, np.floating)):
+                        occ_row.append(_fmt_float(float(value)))
+                    else:
+                        occ_row.append(value)
+                writer.writerow(occ_row)
+
+        col_df = patch_colonization_events_from_result(result, patch_names=patch_names)
+        col_path = out_dir / "patch_colonization_events.csv"
+        with col_path.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(list(col_df.columns))
+            for row in col_df.itertuples(index=False):
+                writer.writerow([int(row.replicate), str(row.patch), int(row.generation)])
 
     if make_plots:
         plots_dir = out_dir / "plots"
@@ -88,5 +171,18 @@ def write_run_outputs(
         reporter.plot_trajectories(plots_dir / "trajectories.png")
         reporter.plot_extinction_hist(plots_dir / "extinction_hist.png")
         reporter.plot_risk_over_time(plots_dir / "risk_over_time.png")
+        if result.patch_trajectories is not None and patch_names is not None:
+            reporter.plot_patch_extinction_risk_over_time(
+                plots_dir / "patch_extinction_risk_over_time.png",
+                patch_names=patch_names,
+            )
+            reporter.plot_occupancy_over_time(
+                plots_dir / "occupancy_over_time.png",
+                patch_names=patch_names,
+            )
+            reporter.plot_patch_carrying_capacity_over_time(
+                plots_dir / "patch_carrying_capacity_over_time.png",
+                patch_names=patch_names,
+            )
 
     return out_dir

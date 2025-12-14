@@ -199,6 +199,87 @@ reproducibility even when configs disagree on seeds.
 **Rationale:** Separates parameter uncertainty from environmental stochasticity (`simulation.env_noise`), keeps runs
 deterministic, and preserves common random numbers for fair scenario comparisons.
 
+## 2025-12-14 — Stage structure + unified transition-matrix internals (schema v3)
+
+**Decision:** Represent both age-structured (Leslie-like) and stage-structured (Lefkovitch-like) demography using a
+single internal form:
+
+- an **unconditional survival+transition matrix** `T` with
+  - `T[i, j] = P(class j survives and ends in class i after one step)`
+  - each column sum in `[0, 1]` (death is the residual `1 - sum(T[:, j])`)
+- fertility handled separately as births added to class 0
+
+Expose this in config schema v3 via:
+
+- `model.structure.kind: age|stage` (default: `age`)
+- `model.vital_rates`:
+  - age form: `female_survival`/`male_survival` arrays (converted into `T` with a plus-group)
+  - stage form: explicit `female_transition_matrix`/`male_transition_matrix` (unconditional `T`)
+- `model.population.reproduction_stages` as an explicit list of reproducing classes (recommended for stage models).
+
+**Rationale:** Stage structure is a RAMAS/Vortex-class requirement. A unified transition-matrix representation keeps
+the simulator logic consistent across age vs stage, avoids duplication, and makes later extensions (metapopulation,
+correlated environment, habitat dynamics) easier to implement and test.
+
+## 2025-12-14 — Deterministic multinomial allocation for class transitions
+
+**Decision:** When demographic noise is disabled (`demo_noise: false`), use a deterministic analogue of multinomial
+sampling (floor + largest remainders) for:
+
+- allocating survivors across destination classes (including “death” as a bucket), and
+- enforcing strict carrying capacity by deterministic redistribution.
+
+**Rationale:** Deterministic runs must conserve totals exactly and be reproducible while remaining faithful to the
+probabilistic structure used in stochastic mode. This approach avoids drift from repeated rounding while keeping the
+mechanics audit-friendly.
+
+## 2025-12-14 — Metapopulation engine v1 semantics (schema v4–v6)
+
+**Decision:** Add `model.metapopulation` as an alternative to `model.population`.
+
+- A config must set **exactly one** of `model.population` (single population) or `model.metapopulation` (multi-patch).
+- Metapopulation patches each contain their own `population` block (initial counts, K, density dependence, reproduction
+  settings), plus optional habitat dynamics.
+
+Core semantics:
+
+- **Habitat updates** (`patches[].habitat.updates`) are applied at the **start** of each generation (including
+  generation 0) and can toggle:
+  - `enabled` (patch exists / habitat available), and/or
+  - `carrying_capacity` (K).
+- **Environmental noise synchrony** is controlled by `model.metapopulation.env_correlation`:
+  - `0.0` = independent patch multipliers,
+  - `1.0` = perfectly synchronous multipliers across patches,
+  - applied as per-class multipliers to survival/fertility (clipped to valid ranges).
+- **Regional catastrophes** (`model.metapopulation.regional_catastrophes`) are modeled as a shared event draw per region,
+  with mortality applied to all patches in the region when the event triggers.
+- **Dispersal** is modeled as:
+  - per-class emigration probability (`emigration_rate_by_class`),
+  - followed by destination choice using a row-stochastic `destination_matrix[origin, dest]`.
+  - Disabled destination patches are excluded and the remaining probabilities are renormalized; if no destination is
+    available, migrants remain in the origin patch.
+- **Carrying capacity** is enforced per patch after demography + catastrophes + dispersal.
+
+**Rationale:** Metapopulation dynamics (patch structure + dispersal + habitat change + synchrony) are required for
+RAMAS-class workflows. These semantics keep the engine deterministic under fixed seeds, keep configuration explicit and
+auditable, and preserve a clear stepping order for later intervention scheduling.
+
+## 2025-12-14 — Metapopulation outputs v1 (occupancy, patch risk, colonization)
+
+**Decision:** For metapopulation runs, export additional standardized artefacts:
+
+- `patch_trajectories.csv` — per-patch counts over time, including `enabled` and `carrying_capacity`.
+- `patch_risk_by_generation.csv` — per-patch extinction risk over time (`total == 0`), plus mean/median/quantiles.
+- `occupancy_by_generation.csv` — occupied-patches summaries over time, including occupancy fractions and enabled-patch
+  context.
+- `patch_colonization_events.csv` — detected colonization events (transition from `total <= 0` to `total > 0`).
+
+Also include metapopulation summary keys in `summary.json` (e.g., per-patch extinction probability by end and mean
+occupied patches by end).
+
+**Rationale:** Practitioners often need patch occupancy and per-patch risk curves, not just metapop totals. These
+artefacts keep the “manager workflow” reportable and auditable without forcing users to write ad-hoc post-processing.
+
 ## 2025-12-14 — Parameter uncertainty distributions (schema v2)
 
 **Decision:** Express epistemic uncertainty as **multiplier distribution specs** (positive multipliers around 1.0):

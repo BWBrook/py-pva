@@ -5,16 +5,20 @@ import json
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import yaml
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .model.vital_rates import VitalRates
 
 
 class ConfigError(ValueError):
     """Raised when a configuration file is invalid."""
 
 
-CURRENT_SCHEMA_VERSION = 2
+CURRENT_SCHEMA_VERSION = 6
 
 
 def _require(condition: bool, message: str) -> None:
@@ -48,8 +52,17 @@ def _as_list_ints(value: Any, *, context: str) -> list[int]:
         raise ConfigError(f"{context}: list must contain integers") from exc
 
 
+def _as_list_strs(value: Any, *, context: str) -> list[str]:
+    if not isinstance(value, list):
+        raise ConfigError(f"{context}: expected a list, got {type(value).__name__}")
+    try:
+        return [str(x) for x in value]
+    except (TypeError, ValueError) as exc:  # pragma: no cover
+        raise ConfigError(f"{context}: list must contain strings") from exc
+
+
 @dataclass(frozen=True, slots=True)
-class VitalRatesConfig:
+class AgeVitalRatesConfig:
     female_survival: list[float]
     male_survival: list[float]
     female_fertility: list[float]
@@ -76,6 +89,131 @@ class VitalRatesConfig:
         for i, r in enumerate(self.male_fertility):
             _require(r >= 0.0, f"model.vital_rates: male_fertility[{i}] must be >= 0")
 
+    def to_vital_rates(self) -> VitalRates:
+        from .model.vital_rates import VitalRates
+
+        return VitalRates.from_age_survival(
+            female_survival=np.asarray(self.female_survival, dtype=float),
+            male_survival=np.asarray(self.male_survival, dtype=float),
+            female_fertility=np.asarray(self.female_fertility, dtype=float),
+            male_fertility=np.asarray(self.male_fertility, dtype=float),
+            env_sd_survival=float(self.env_sd_survival),
+            env_sd_fertility=float(self.env_sd_fertility),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+
+def _as_matrix_floats(value: Any, *, context: str) -> list[list[float]]:
+    if not isinstance(value, list):
+        raise ConfigError(f"{context}: expected a list of lists, got {type(value).__name__}")
+    out: list[list[float]] = []
+    for i, row in enumerate(value):
+        if not isinstance(row, list):
+            raise ConfigError(f"{context}[{i}]: expected a list, got {type(row).__name__}")
+        try:
+            out.append([float(x) for x in row])
+        except (TypeError, ValueError) as exc:  # pragma: no cover
+            raise ConfigError(f"{context}[{i}]: row must contain numbers") from exc
+    return out
+
+
+@dataclass(frozen=True, slots=True)
+class StageVitalRatesConfig:
+    """Stage-structured transition matrices + fertility.
+
+    The transition matrices are *unconditional* survival+transition probabilities:
+
+    - `T[i][j]` is the probability an individual in stage `j` survives and ends in stage `i`.
+    - Each column sum must be in `[0, 1]` (death prob is `1 - colsum`).
+    """
+
+    female_transition_matrix: list[list[float]]
+    male_transition_matrix: list[list[float]]
+    female_fertility: list[float]
+    male_fertility: list[float]
+    env_sd_survival: float = 0.0
+    env_sd_fertility: float = 0.0
+
+    def validate(self) -> None:
+        n = len(self.female_transition_matrix)
+        _require(n > 0, "model.vital_rates: transition matrices must have at least 1 stage")
+        _require(
+            all(len(row) == n for row in self.female_transition_matrix),
+            "model.vital_rates: female_transition_matrix must be square (n x n)",
+        )
+        _require(
+            len(self.male_transition_matrix) == n
+            and all(len(row) == n for row in self.male_transition_matrix),
+            "model.vital_rates: male_transition_matrix must be square (n x n) and match size",
+        )
+        _require(
+            len(self.female_fertility) == n,
+            "model.vital_rates: female_fertility length mismatch",
+        )
+        _require(
+            len(self.male_fertility) == n,
+            "model.vital_rates: male_fertility length mismatch",
+        )
+        _require(self.env_sd_survival >= 0.0, "model.vital_rates: env_sd_survival must be >= 0")
+        _require(self.env_sd_fertility >= 0.0, "model.vital_rates: env_sd_fertility must be >= 0")
+
+        f_T = np.asarray(self.female_transition_matrix, dtype=float)
+        m_T = np.asarray(self.male_transition_matrix, dtype=float)
+        _require(
+            bool(np.isfinite(f_T).all()) and bool(np.isfinite(m_T).all()),
+            "model.vital_rates: transition matrices must be finite",
+        )
+        _require(
+            bool((f_T >= 0.0).all()) and bool((m_T >= 0.0).all()),
+            "model.vital_rates: matrix entries must be >= 0",
+        )
+        _require(
+            bool((f_T <= 1.0).all()) and bool((m_T <= 1.0).all()),
+            "model.vital_rates: matrix entries must be <= 1",
+        )
+
+        f_cols = f_T.sum(axis=0)
+        m_cols = m_T.sum(axis=0)
+        _require(
+            bool((f_cols <= 1.0 + 1e-9).all()) and bool((m_cols <= 1.0 + 1e-9).all()),
+            "model.vital_rates: each transition-matrix column sum must be <= 1",
+        )
+
+        for i, r in enumerate(self.female_fertility):
+            _require(r >= 0.0, f"model.vital_rates: female_fertility[{i}] must be >= 0")
+        for i, r in enumerate(self.male_fertility):
+            _require(r >= 0.0, f"model.vital_rates: male_fertility[{i}] must be >= 0")
+
+    def to_vital_rates(self) -> VitalRates:
+        from .model.vital_rates import VitalRates
+
+        return VitalRates(
+            female_transition_matrix=np.asarray(self.female_transition_matrix, dtype=float),
+            male_transition_matrix=np.asarray(self.male_transition_matrix, dtype=float),
+            female_fertility=np.asarray(self.female_fertility, dtype=float),
+            male_fertility=np.asarray(self.male_fertility, dtype=float),
+            env_sd_survival=float(self.env_sd_survival),
+            env_sd_fertility=float(self.env_sd_fertility),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class StructureConfig:
+    kind: str = "age"  # "age" | "stage"
+    stages: list[str] | None = None
+
+    def validate(self) -> None:
+        _require(self.kind in {"age", "stage"}, "model.structure: kind must be one of: age, stage")
+        if self.stages is not None:
+            _require(len(self.stages) > 0, "model.structure: stages must be a non-empty list")
+            for i, name in enumerate(self.stages):
+                _require(str(name).strip() != "", f"model.structure: stages[{i}] must be non-empty")
+
 
 @dataclass(frozen=True, slots=True)
 class PopulationConfig:
@@ -84,6 +222,7 @@ class PopulationConfig:
     carrying_capacity: int | None = None
     density_dependence: str = "posthoc_cap"
     reproduction_age: int = 1
+    reproduction_stages: list[int] | None = None
     male_birth_prop: float = 0.5
 
     def validate(self, *, age_classes: int) -> None:
@@ -106,9 +245,20 @@ class PopulationConfig:
             "model.population: density_dependence must be one of: posthoc_cap, births_cap",
         )
         _require(
-            0 <= self.reproduction_age < age_classes,
-            "model.population: reproduction_age out of range",
+            self.reproduction_stages is None or len(self.reproduction_stages) > 0,
+            "model.population: reproduction_stages must be a non-empty list when provided",
         )
+        if self.reproduction_stages is not None:
+            for i in self.reproduction_stages:
+                _require(
+                    0 <= int(i) < age_classes,
+                    "model.population: reproduction_stages contains an out-of-range index",
+                )
+        else:
+            _require(
+                0 <= self.reproduction_age < age_classes,
+                "model.population: reproduction_age out of range",
+            )
         _require(
             0.0 <= self.male_birth_prop <= 1.0,
             "model.population: male_birth_prop must be in [0, 1]",
@@ -131,15 +281,217 @@ class CatastropheConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class ModelConfig:
-    vital_rates: VitalRatesConfig
+class RegionalCatastropheConfig:
+    name: str
+    patches: list[str]
+    probability: float
+    mortality_rate: float
+
+    def validate(self, *, available_patches: set[str]) -> None:
+        _require(
+            str(self.name).strip() != "",
+            "model.metapopulation.regional_catastrophes: name must be non-empty",
+        )
+        _require(
+            len(self.patches) > 0,
+            "model.metapopulation.regional_catastrophes: patches must be a non-empty list",
+        )
+        if len(set(self.patches)) != len(self.patches):
+            raise ConfigError(
+                "model.metapopulation.regional_catastrophes: patches must not repeat within a "
+                "region"
+            )
+        missing = set(self.patches) - set(available_patches)
+        if missing:
+            missing_str = ", ".join(sorted(missing))
+            raise ConfigError(
+                f"model.metapopulation.regional_catastrophes: unknown patch names: {missing_str}"
+            )
+        _require(
+            0.0 <= self.probability <= 1.0,
+            "regional catastrophe: probability must be in [0, 1]",
+        )
+        _require(
+            0.0 <= self.mortality_rate <= 1.0,
+            "regional catastrophe: mortality_rate must be in [0, 1]",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class HabitatUpdateConfig:
+    generation: int
+    carrying_capacity: int | None = None
+    enabled: bool | None = None
+
+    def validate(self) -> None:
+        _require(self.generation >= 0, "habitat update: generation must be >= 0")
+        _require(
+            self.carrying_capacity is not None or self.enabled is not None,
+            "habitat update: must set carrying_capacity and/or enabled",
+        )
+        if self.carrying_capacity is not None:
+            _require(self.carrying_capacity > 0, "habitat update: carrying_capacity must be > 0")
+
+
+@dataclass(frozen=True, slots=True)
+class HabitatDynamicsConfig:
+    updates: list[HabitatUpdateConfig] = dataclasses.field(default_factory=list)
+
+    def validate(self) -> None:
+        seen: set[int] = set()
+        for u in self.updates:
+            u.validate()
+            if u.generation in seen:
+                raise ConfigError("habitat: duplicate update generation")
+            seen.add(u.generation)
+
+
+@dataclass(frozen=True, slots=True)
+class PatchConfig:
+    name: str
     population: PopulationConfig
+    enabled: bool = True
+    habitat: HabitatDynamicsConfig = dataclasses.field(default_factory=HabitatDynamicsConfig)
+
+    def validate(self, *, age_classes: int) -> None:
+        _require(
+            str(self.name).strip() != "",
+            "model.metapopulation.patches: patch name must be non-empty",
+        )
+        self.population.validate(age_classes=age_classes)
+        self.habitat.validate()
+
+
+@dataclass(frozen=True, slots=True)
+class DispersalConfig:
+    """Dispersal configuration for metapopulation runs.
+
+    Semantics:
+
+    - `emigration_rate_by_class[c]` is the probability an individual of class `c`
+      attempts to disperse in a given time step.
+    - Dispersers from origin patch `i` choose a destination patch according to
+      `destination_matrix[i]` (a row-stochastic vector of length `n_patches`).
+    """
+
+    emigration_rate_by_class: list[float]
+    destination_matrix: list[list[float]]
+
+    def validate(self, *, age_classes: int, n_patches: int) -> None:
+        _require(
+            len(self.emigration_rate_by_class) == age_classes,
+            "model.metapopulation.dispersal: emigration_rate_by_class length mismatch",
+        )
+        for i, p in enumerate(self.emigration_rate_by_class):
+            _require(
+                0.0 <= float(p) <= 1.0,
+                f"model.metapopulation.dispersal: emigration_rate_by_class[{i}] must be in [0, 1]",
+            )
+
+        n = int(n_patches)
+        _require(n > 0, "model.metapopulation.dispersal: destination_matrix must have >=1 patch")
+        _require(
+            len(self.destination_matrix) == n
+            and all(len(row) == n for row in self.destination_matrix),
+            "model.metapopulation.dispersal: destination_matrix must be n_patches x n_patches",
+        )
+        mat = np.asarray(self.destination_matrix, dtype=float)
+        _require(
+            bool(np.isfinite(mat).all()),
+            "model.metapopulation.dispersal: matrix must be finite",
+        )
+        _require(
+            bool((mat >= 0.0).all()),
+            "model.metapopulation.dispersal: matrix entries must be >= 0",
+        )
+
+        row_sums = mat.sum(axis=1)
+        for i, s in enumerate(row_sums):
+            _require(
+                abs(float(s) - 1.0) <= 1e-6,
+                f"model.metapopulation.dispersal: destination_matrix row {i} must sum to 1",
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class MetapopulationConfig:
+    patches: list[PatchConfig]
+    dispersal: DispersalConfig
+    env_correlation: float = 0.0
+    regional_catastrophes: list[RegionalCatastropheConfig] = dataclasses.field(default_factory=list)
+
+    def validate(self, *, age_classes: int) -> None:
+        _require(len(self.patches) > 0, "model.metapopulation: must define at least one patch")
+        names = [p.name for p in self.patches]
+        _require(
+            len(set(names)) == len(names),
+            "model.metapopulation.patches: patch names must be unique",
+        )
+        for p in self.patches:
+            p.validate(age_classes=age_classes)
+        self.dispersal.validate(age_classes=age_classes, n_patches=len(self.patches))
+        _require(
+            0.0 <= float(self.env_correlation) <= 1.0,
+            "model.metapopulation.env_correlation must be in [0, 1]",
+        )
+        available = {p.name for p in self.patches}
+        used: set[str] = set()
+        for rc in self.regional_catastrophes:
+            rc.validate(available_patches=available)
+            overlap = used.intersection(set(rc.patches))
+            if overlap:
+                overlap_str = ", ".join(sorted(overlap))
+                raise ConfigError(
+                    "model.metapopulation.regional_catastrophes: regions must not overlap; "
+                    f"overlap: {overlap_str}"
+                )
+            used.update(rc.patches)
+
+
+@dataclass(frozen=True, slots=True)
+class ModelConfig:
+    vital_rates: AgeVitalRatesConfig | StageVitalRatesConfig
+    population: PopulationConfig | None = None
+    metapopulation: MetapopulationConfig | None = None
+    structure: StructureConfig = dataclasses.field(default_factory=StructureConfig)
     catastrophe: CatastropheConfig = dataclasses.field(default_factory=CatastropheConfig)
 
     def validate(self) -> None:
+        self.structure.validate()
         self.vital_rates.validate()
         self.catastrophe.validate()
-        self.population.validate(age_classes=len(self.vital_rates.female_survival))
+        if self.structure.kind == "age":
+            if not isinstance(self.vital_rates, AgeVitalRatesConfig):
+                raise ConfigError(
+                    "model.vital_rates must be age-style arrays when structure.kind=age"
+                )
+            classes = len(self.vital_rates.female_survival)
+        else:
+            if not isinstance(self.vital_rates, StageVitalRatesConfig):
+                raise ConfigError(
+                    "model.vital_rates must be stage-style matrices when structure.kind=stage"
+                )
+            classes = len(self.vital_rates.female_transition_matrix)
+
+        self._validate_population_mode(classes=classes)
+
+    def classes(self) -> int:
+        if self.structure.kind == "age":
+            assert isinstance(self.vital_rates, AgeVitalRatesConfig)
+            return len(self.vital_rates.female_survival)
+        assert isinstance(self.vital_rates, StageVitalRatesConfig)
+        return len(self.vital_rates.female_transition_matrix)
+
+    def _validate_population_mode(self, *, classes: int) -> None:
+        if (self.population is None) == (self.metapopulation is None):
+            raise ConfigError(
+                "model: exactly one of 'population' (single-pop) or 'metapopulation' must be set"
+            )
+        if self.population is not None:
+            self.population.validate(age_classes=classes)
+            return
+        assert self.metapopulation is not None
+        self.metapopulation.validate(age_classes=classes)
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,13 +596,18 @@ class PVAConfig:
         self.model.validate()
         self.uncertainty.validate()
         if self.uncertainty.enabled:
-            cap = self.model.population.carrying_capacity
+            caps: list[int | None] = []
+            if self.model.population is not None:
+                caps = [self.model.population.carrying_capacity]
+            elif self.model.metapopulation is not None:
+                caps = [p.population.carrying_capacity for p in self.model.metapopulation.patches]
+
             dist = self.uncertainty.carrying_capacity_multiplier.dist
             value = float(self.uncertainty.carrying_capacity_multiplier.value)
-            if cap is None and (dist != "fixed" or value != 1.0):
+            if all(c is None for c in caps) and (dist != "fixed" or value != 1.0):
                 raise ConfigError(
                     "uncertainty.carrying_capacity_multiplier is set, but "
-                    "model.population.carrying_capacity is null"
+                    "no carrying capacity is configured"
                 )
 
     def resolved_seed(self) -> PVAConfig:
@@ -265,14 +622,20 @@ class PVAConfig:
         return dataclasses.replace(self, simulation=dataclasses.replace(self.simulation, seed=seed))
 
     def to_dict(self) -> dict[str, Any]:
+        model: dict[str, Any] = {
+            "structure": dataclasses.asdict(self.model.structure),
+            "vital_rates": self.model.vital_rates.to_dict(),
+            "catastrophe": dataclasses.asdict(self.model.catastrophe),
+        }
+        if self.model.population is not None:
+            model["population"] = dataclasses.asdict(self.model.population)
+        if self.model.metapopulation is not None:
+            model["metapopulation"] = dataclasses.asdict(self.model.metapopulation)
+
         return {
             "schema_version": int(self.schema_version),
             "simulation": dataclasses.asdict(self.simulation),
-            "model": {
-                "vital_rates": dataclasses.asdict(self.model.vital_rates),
-                "population": dataclasses.asdict(self.model.population),
-                "catastrophe": dataclasses.asdict(self.model.catastrophe),
-            },
+            "model": model,
             "outputs": dataclasses.asdict(self.outputs),
             "uncertainty": dataclasses.asdict(self.uncertainty),
         }
@@ -292,7 +655,7 @@ class PVAConfig:
 
 
 def template_config() -> PVAConfig:
-    vital = VitalRatesConfig(
+    vital = AgeVitalRatesConfig(
         female_survival=[0.5, 0.7, 0.6, 0.4, 0.2],
         male_survival=[0.5, 0.7, 0.6, 0.4, 0.2],
         female_fertility=[0.0, 2.0, 2.0, 1.0, 0.0],
@@ -345,7 +708,7 @@ def _from_legacy_dict(data: dict[str, Any]) -> PVAConfig:
     }
     _require_keys(data, allowed, context="legacy config")
 
-    vital = VitalRatesConfig(
+    vital = AgeVitalRatesConfig(
         female_survival=_as_list_floats(data.get("female_survival", []), context="female_survival"),
         male_survival=_as_list_floats(data.get("male_survival", []), context="male_survival"),
         female_fertility=_as_list_floats(
@@ -435,6 +798,62 @@ def _migrate_v1_to_v2(data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _migrate_v2_to_v3(data: dict[str, Any]) -> dict[str, Any]:
+    """Migrate schema v2 -> v3.
+
+    v3 adds `model.structure` (age vs stage), and `model.population.reproduction_stages`.
+    Existing v2 configs are treated as `structure.kind = age`.
+    """
+    out: dict[str, Any] = dict(data)
+    out["schema_version"] = 3
+
+    model = out.get("model", {})
+    if model is None:
+        model = {}
+    if not isinstance(model, dict):
+        raise ConfigError("model: expected a mapping")
+
+    if "structure" not in model:
+        model = dict(model)
+        model["structure"] = {"kind": "age"}
+        out["model"] = model
+
+    return out
+
+
+def _migrate_v3_to_v4(data: dict[str, Any]) -> dict[str, Any]:
+    """Migrate schema v3 -> v4.
+
+    v4 adds optional `model.metapopulation` support. Existing configs remain valid
+    as single-population models.
+    """
+    out: dict[str, Any] = dict(data)
+    out["schema_version"] = 4
+    return out
+
+
+def _migrate_v4_to_v5(data: dict[str, Any]) -> dict[str, Any]:
+    """Migrate schema v4 -> v5.
+
+    v5 adds metapopulation synchrony controls (environment correlation and regional catastrophes).
+    Existing configs remain valid and default to independent patches.
+    """
+    out: dict[str, Any] = dict(data)
+    out["schema_version"] = 5
+    return out
+
+
+def _migrate_v5_to_v6(data: dict[str, Any]) -> dict[str, Any]:
+    """Migrate schema v5 -> v6.
+
+    v6 adds habitat dynamics fields (`patches[].habitat.updates`) for metapopulation runs.
+    Existing configs remain valid and default to static K/enable state.
+    """
+    out: dict[str, Any] = dict(data)
+    out["schema_version"] = 6
+    return out
+
+
 def _parse_multiplier_distribution(
     raw: object,
     *,
@@ -473,9 +892,28 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         ),
     )
 
-    if schema_version == 1 and CURRENT_SCHEMA_VERSION == 2:
-        data = _migrate_v1_to_v2(data)
-        schema_version = 2
+    while schema_version < CURRENT_SCHEMA_VERSION:
+        if schema_version == 1:
+            data = _migrate_v1_to_v2(data)
+            schema_version = 2
+            continue
+        if schema_version == 2:
+            data = _migrate_v2_to_v3(data)
+            schema_version = 3
+            continue
+        if schema_version == 3:
+            data = _migrate_v3_to_v4(data)
+            schema_version = 4
+            continue
+        if schema_version == 4:
+            data = _migrate_v4_to_v5(data)
+            schema_version = 5
+            continue
+        if schema_version == 5:
+            data = _migrate_v5_to_v6(data)
+            schema_version = 6
+            continue
+        raise ConfigError(f"Unsupported schema migration path from {schema_version}")
 
     sim_raw = data.get("simulation", {})
     if not isinstance(sim_raw, dict):
@@ -497,67 +935,290 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
     model_raw = data.get("model", {})
     if not isinstance(model_raw, dict):
         raise ConfigError("model: expected a mapping")
-    _require_keys(model_raw, {"vital_rates", "population", "catastrophe"}, context="model")
+    _require_keys(
+        model_raw,
+        {"structure", "vital_rates", "population", "metapopulation", "catastrophe"},
+        context="model",
+    )
+
+    structure_raw = model_raw.get("structure", {})
+    if structure_raw is None:
+        structure_raw = {}
+    if not isinstance(structure_raw, dict):
+        raise ConfigError("model.structure: expected a mapping")
+    _require_keys(structure_raw, {"kind", "stages"}, context="model.structure")
+    structure = StructureConfig(
+        kind=str(structure_raw.get("kind", "age")),
+        stages=structure_raw.get("stages"),
+    )
+    structure.validate()
 
     vital_raw = model_raw.get("vital_rates", {})
     if not isinstance(vital_raw, dict):
         raise ConfigError("model.vital_rates: expected a mapping")
-    _require_keys(
-        vital_raw,
-        {
-            "female_survival",
-            "male_survival",
-            "female_fertility",
-            "male_fertility",
-            "env_sd_survival",
-            "env_sd_fertility",
-        },
-        context="model.vital_rates",
-    )
-    vital = VitalRatesConfig(
-        female_survival=_as_list_floats(
-            vital_raw.get("female_survival", []), context="model.vital_rates.female_survival"
-        ),
-        male_survival=_as_list_floats(
-            vital_raw.get("male_survival", []), context="model.vital_rates.male_survival"
-        ),
-        female_fertility=_as_list_floats(
-            vital_raw.get("female_fertility", []), context="model.vital_rates.female_fertility"
-        ),
-        male_fertility=_as_list_floats(
-            vital_raw.get("male_fertility", []), context="model.vital_rates.male_fertility"
-        ),
-        env_sd_survival=float(vital_raw.get("env_sd_survival", 0.0)),
-        env_sd_fertility=float(vital_raw.get("env_sd_fertility", 0.0)),
-    )
 
-    pop_raw = model_raw.get("population", {})
-    if not isinstance(pop_raw, dict):
-        raise ConfigError("model.population: expected a mapping")
-    _require_keys(
-        pop_raw,
-        {
-            "initial_females",
-            "initial_males",
-            "carrying_capacity",
-            "density_dependence",
-            "reproduction_age",
-            "male_birth_prop",
-        },
-        context="model.population",
-    )
-    pop = PopulationConfig(
-        initial_females=_as_list_ints(
-            pop_raw.get("initial_females", []), context="model.population.initial_females"
-        ),
-        initial_males=_as_list_ints(
-            pop_raw.get("initial_males", []), context="model.population.initial_males"
-        ),
-        carrying_capacity=pop_raw.get("carrying_capacity"),
-        density_dependence=str(pop_raw.get("density_dependence", "posthoc_cap")),
-        reproduction_age=int(pop_raw.get("reproduction_age", 1)),
-        male_birth_prop=float(pop_raw.get("male_birth_prop", 0.5)),
-    )
+    if structure.kind == "age":
+        _require_keys(
+            vital_raw,
+            {
+                "female_survival",
+                "male_survival",
+                "female_fertility",
+                "male_fertility",
+                "env_sd_survival",
+                "env_sd_fertility",
+            },
+            context="model.vital_rates",
+        )
+        vital: AgeVitalRatesConfig | StageVitalRatesConfig = AgeVitalRatesConfig(
+            female_survival=_as_list_floats(
+                vital_raw.get("female_survival", []), context="model.vital_rates.female_survival"
+            ),
+            male_survival=_as_list_floats(
+                vital_raw.get("male_survival", []), context="model.vital_rates.male_survival"
+            ),
+            female_fertility=_as_list_floats(
+                vital_raw.get("female_fertility", []), context="model.vital_rates.female_fertility"
+            ),
+            male_fertility=_as_list_floats(
+                vital_raw.get("male_fertility", []), context="model.vital_rates.male_fertility"
+            ),
+            env_sd_survival=float(vital_raw.get("env_sd_survival", 0.0)),
+            env_sd_fertility=float(vital_raw.get("env_sd_fertility", 0.0)),
+        )
+    else:
+        _require_keys(
+            vital_raw,
+            {
+                "female_transition_matrix",
+                "male_transition_matrix",
+                "female_fertility",
+                "male_fertility",
+                "env_sd_survival",
+                "env_sd_fertility",
+            },
+            context="model.vital_rates",
+        )
+        vital = StageVitalRatesConfig(
+            female_transition_matrix=_as_matrix_floats(
+                vital_raw.get("female_transition_matrix", []),
+                context="model.vital_rates.female_transition_matrix",
+            ),
+            male_transition_matrix=_as_matrix_floats(
+                vital_raw.get("male_transition_matrix", []),
+                context="model.vital_rates.male_transition_matrix",
+            ),
+            female_fertility=_as_list_floats(
+                vital_raw.get("female_fertility", []), context="model.vital_rates.female_fertility"
+            ),
+            male_fertility=_as_list_floats(
+                vital_raw.get("male_fertility", []), context="model.vital_rates.male_fertility"
+            ),
+            env_sd_survival=float(vital_raw.get("env_sd_survival", 0.0)),
+            env_sd_fertility=float(vital_raw.get("env_sd_fertility", 0.0)),
+        )
+
+    pop: PopulationConfig | None = None
+    if model_raw.get("population") is not None:
+        pop_raw = model_raw.get("population", {})
+        if not isinstance(pop_raw, dict):
+            raise ConfigError("model.population: expected a mapping")
+        _require_keys(
+            pop_raw,
+            {
+                "initial_females",
+                "initial_males",
+                "carrying_capacity",
+                "density_dependence",
+                "reproduction_age",
+                "reproduction_stages",
+                "male_birth_prop",
+            },
+            context="model.population",
+        )
+        pop = PopulationConfig(
+            initial_females=_as_list_ints(
+                pop_raw.get("initial_females", []), context="model.population.initial_females"
+            ),
+            initial_males=_as_list_ints(
+                pop_raw.get("initial_males", []), context="model.population.initial_males"
+            ),
+            carrying_capacity=pop_raw.get("carrying_capacity"),
+            density_dependence=str(pop_raw.get("density_dependence", "posthoc_cap")),
+            reproduction_age=int(pop_raw.get("reproduction_age", 1)),
+            reproduction_stages=pop_raw.get("reproduction_stages"),
+            male_birth_prop=float(pop_raw.get("male_birth_prop", 0.5)),
+        )
+
+    metapop: MetapopulationConfig | None = None
+    if model_raw.get("metapopulation") is not None:
+        meta_raw = model_raw.get("metapopulation", {})
+        if not isinstance(meta_raw, dict):
+            raise ConfigError("model.metapopulation: expected a mapping")
+        _require_keys(
+            meta_raw,
+            {"patches", "dispersal", "env_correlation", "regional_catastrophes"},
+            context="model.metapopulation",
+        )
+
+        patches_raw = meta_raw.get("patches", [])
+        if not isinstance(patches_raw, list):
+            raise ConfigError("model.metapopulation.patches: expected a list")
+        patches: list[PatchConfig] = []
+        for i, p_raw in enumerate(patches_raw):
+            if not isinstance(p_raw, dict):
+                raise ConfigError(f"model.metapopulation.patches[{i}]: expected a mapping")
+            _require_keys(
+                p_raw,
+                {"name", "population", "enabled", "habitat"},
+                context=f"model.metapopulation.patches[{i}]",
+            )
+            pop2_raw = p_raw.get("population", {})
+            if not isinstance(pop2_raw, dict):
+                raise ConfigError(
+                    f"model.metapopulation.patches[{i}].population: expected a mapping"
+                )
+            _require_keys(
+                pop2_raw,
+                {
+                    "initial_females",
+                    "initial_males",
+                    "carrying_capacity",
+                    "density_dependence",
+                    "reproduction_age",
+                    "reproduction_stages",
+                    "male_birth_prop",
+                },
+                context=f"model.metapopulation.patches[{i}].population",
+            )
+            pop2 = PopulationConfig(
+                initial_females=_as_list_ints(
+                    pop2_raw.get("initial_females", []),
+                    context=f"model.metapopulation.patches[{i}].population.initial_females",
+                ),
+                initial_males=_as_list_ints(
+                    pop2_raw.get("initial_males", []),
+                    context=f"model.metapopulation.patches[{i}].population.initial_males",
+                ),
+                carrying_capacity=pop2_raw.get("carrying_capacity"),
+                density_dependence=str(pop2_raw.get("density_dependence", "posthoc_cap")),
+                reproduction_age=int(pop2_raw.get("reproduction_age", 1)),
+                reproduction_stages=pop2_raw.get("reproduction_stages"),
+                male_birth_prop=float(pop2_raw.get("male_birth_prop", 0.5)),
+            )
+            habitat_raw = p_raw.get("habitat", {})
+            if habitat_raw is None:
+                habitat_raw = {}
+            if not isinstance(habitat_raw, dict):
+                raise ConfigError(f"model.metapopulation.patches[{i}].habitat: expected a mapping")
+            _require_keys(
+                habitat_raw,
+                {"updates"},
+                context=f"model.metapopulation.patches[{i}].habitat",
+            )
+            updates_raw = habitat_raw.get("updates", [])
+            if updates_raw is None:
+                updates_raw = []
+            if not isinstance(updates_raw, list):
+                raise ConfigError(
+                    f"model.metapopulation.patches[{i}].habitat.updates: expected a list"
+                )
+            updates: list[HabitatUpdateConfig] = []
+            for k, u_raw in enumerate(updates_raw):
+                if not isinstance(u_raw, dict):
+                    raise ConfigError(
+                        f"model.metapopulation.patches[{i}].habitat.updates[{k}]: expected a "
+                        "mapping"
+                    )
+                _require_keys(
+                    u_raw,
+                    {"generation", "carrying_capacity", "enabled"},
+                    context=f"model.metapopulation.patches[{i}].habitat.updates[{k}]",
+                )
+                cap_raw = u_raw.get("carrying_capacity")
+                cap_val: int | None
+                if cap_raw is None:
+                    cap_val = None
+                else:
+                    try:
+                        cap_val = int(cap_raw)
+                    except (TypeError, ValueError) as exc:  # pragma: no cover
+                        base_ctx = f"model.metapopulation.patches[{i}].habitat.updates[{k}]"
+                        ctx = f"{base_ctx}.carrying_capacity"
+                        raise ConfigError(f"{ctx}: expected int or null") from exc
+
+                enabled_raw = u_raw.get("enabled")
+                enabled_val = None if enabled_raw is None else bool(enabled_raw)
+
+                updates.append(
+                    HabitatUpdateConfig(
+                        generation=int(u_raw.get("generation", 0)),
+                        carrying_capacity=cap_val,
+                        enabled=enabled_val,
+                    )
+                )
+            habitat = HabitatDynamicsConfig(updates=updates)
+            patches.append(
+                PatchConfig(
+                    name=str(p_raw.get("name", "")),
+                    population=pop2,
+                    enabled=bool(p_raw.get("enabled", True)),
+                    habitat=habitat,
+                )
+            )
+
+        disp_raw = meta_raw.get("dispersal", {})
+        if not isinstance(disp_raw, dict):
+            raise ConfigError("model.metapopulation.dispersal: expected a mapping")
+        _require_keys(
+            disp_raw,
+            {"emigration_rate_by_class", "destination_matrix"},
+            context="model.metapopulation.dispersal",
+        )
+        dispersal = DispersalConfig(
+            emigration_rate_by_class=_as_list_floats(
+                disp_raw.get("emigration_rate_by_class", []),
+                context="model.metapopulation.dispersal.emigration_rate_by_class",
+            ),
+            destination_matrix=_as_matrix_floats(
+                disp_raw.get("destination_matrix", []),
+                context="model.metapopulation.dispersal.destination_matrix",
+            ),
+        )
+        regional_raw = meta_raw.get("regional_catastrophes", [])
+        if regional_raw is None:
+            regional_raw = []
+        if not isinstance(regional_raw, list):
+            raise ConfigError("model.metapopulation.regional_catastrophes: expected a list")
+        regional: list[RegionalCatastropheConfig] = []
+        for j, rc_raw in enumerate(regional_raw):
+            if not isinstance(rc_raw, dict):
+                raise ConfigError(
+                    f"model.metapopulation.regional_catastrophes[{j}]: expected a mapping"
+                )
+            _require_keys(
+                rc_raw,
+                {"name", "patches", "probability", "mortality_rate"},
+                context=f"model.metapopulation.regional_catastrophes[{j}]",
+            )
+            regional.append(
+                RegionalCatastropheConfig(
+                    name=str(rc_raw.get("name", "")),
+                    patches=_as_list_strs(
+                        rc_raw.get("patches", []),
+                        context=f"model.metapopulation.regional_catastrophes[{j}].patches",
+                    ),
+                    probability=float(rc_raw.get("probability", 0.0)),
+                    mortality_rate=float(rc_raw.get("mortality_rate", 0.0)),
+                )
+            )
+
+        metapop = MetapopulationConfig(
+            patches=patches,
+            dispersal=dispersal,
+            env_correlation=float(meta_raw.get("env_correlation", 0.0)),
+            regional_catastrophes=regional,
+        )
 
     cat_raw = model_raw.get("catastrophe", {})
     if not isinstance(cat_raw, dict):
@@ -601,7 +1262,13 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
     cfg = PVAConfig(
         schema_version=CURRENT_SCHEMA_VERSION,
         simulation=sim,
-        model=ModelConfig(vital_rates=vital, population=pop, catastrophe=cat),
+        model=ModelConfig(
+            vital_rates=vital,
+            population=pop,
+            metapopulation=metapop,
+            structure=structure,
+            catastrophe=cat,
+        ),
         outputs=outputs,
         uncertainty=uncertainty,
     )

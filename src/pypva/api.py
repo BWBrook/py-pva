@@ -38,6 +38,7 @@ def run(config: PVAConfig, *, seed: int | None = None) -> PVAResult:
     )
     return PVAResult(
         trajectories=sim.trajectories,
+        patch_trajectories=sim.patch_trajectories,
         quasi_extinction_times=sim.quasi_extinction_times,
         summary=sim.summary_dict(),
         metadata=metadata,

@@ -64,6 +64,7 @@ class PVAResult:
     quasi_extinction_times: list[float]
     summary: dict[str, Any]
     metadata: RunMetadata
+    patch_trajectories: list[pd.DataFrame] | None = None
 
     @staticmethod
     def build_metadata(

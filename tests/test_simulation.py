@@ -19,7 +19,12 @@ def test_survival_deterministic() -> None:
     initial_males = np.array([10, 0])
     survival = np.array([1.0, 1.0])
     fertility = np.array([0.0, 0.0])
-    vr = VitalRates(survival, survival, fertility, fertility)
+    vr = VitalRates.from_age_survival(
+        female_survival=survival,
+        male_survival=survival,
+        female_fertility=fertility,
+        male_fertility=fertility,
+    )
     pop = Population(initial_females.copy(), initial_males.copy())
     pop.advance_generation(vr, rng=rng, catastrophe=None, demo_noise=False, env_noise=False)
     assert pop.female[1] == 10
@@ -38,7 +43,12 @@ def test_reproduction_deterministic() -> None:
     initial_males = np.array([0, 10])
     survival = np.array([1.0, 1.0])
     fertility = np.array([0.0, 2.0])
-    vr = VitalRates(survival, survival, fertility, fertility)
+    vr = VitalRates.from_age_survival(
+        female_survival=survival,
+        male_survival=survival,
+        female_fertility=fertility,
+        male_fertility=fertility,
+    )
     pop = Population(initial_females.copy(), initial_males.copy(), reproduction_age=1)
     pop.advance_generation(vr, rng=rng, catastrophe=None, demo_noise=False, env_noise=False)
     assert pop.female[0] == 10
@@ -54,7 +64,12 @@ def test_catastrophe_deterministic() -> None:
     initial_males = np.array([10, 10])
     survival = np.array([1.0, 1.0])
     fertility = np.array([0.0, 0.0])
-    vr = VitalRates(survival, survival, fertility, fertility)
+    vr = VitalRates.from_age_survival(
+        female_survival=survival,
+        male_survival=survival,
+        female_fertility=fertility,
+        male_fertility=fertility,
+    )
     cat = Catastrophe(probability=1.0, mortality_rate=0.5)
     pop = Population(initial_females.copy(), initial_males.copy())
     pop.advance_generation(vr, rng=rng, catastrophe=cat, demo_noise=False, env_noise=False)
@@ -72,7 +87,12 @@ def test_carrying_capacity_deterministic() -> None:
     initial_males = np.array([50])
     survival = np.array([1.0])
     fertility = np.array([0.0])
-    vr = VitalRates(survival, survival, fertility, fertility)
+    vr = VitalRates.from_age_survival(
+        female_survival=survival,
+        male_survival=survival,
+        female_fertility=fertility,
+        male_fertility=fertility,
+    )
     pop = Population(initial_females.copy(), initial_males.copy(), carrying_capacity=50)
     pop.advance_generation(vr, rng=rng, catastrophe=None, demo_noise=False, env_noise=False)
     assert pop.female.sum() + pop.male.sum() == 50
@@ -85,7 +105,12 @@ def test_carrying_capacity_bounds_total_with_noise() -> None:
     initial_males = np.array([500])
     survival = np.array([1.0])
     fertility = np.array([0.0])
-    vr = VitalRates(survival, survival, fertility, fertility)
+    vr = VitalRates.from_age_survival(
+        female_survival=survival,
+        male_survival=survival,
+        female_fertility=fertility,
+        male_fertility=fertility,
+    )
     pop = Population(initial_females.copy(), initial_males.copy(), carrying_capacity=50)
     for _ in range(10):
         pop.advance_generation(vr, rng=rng, catastrophe=None, demo_noise=True, env_noise=False)
@@ -99,7 +124,12 @@ def test_births_cap_still_enforces_k_when_initial_above_k() -> None:
     initial_males = np.array([100])
     survival = np.array([1.0])
     fertility = np.array([0.0])
-    vr = VitalRates(survival, survival, fertility, fertility)
+    vr = VitalRates.from_age_survival(
+        female_survival=survival,
+        male_survival=survival,
+        female_fertility=fertility,
+        male_fertility=fertility,
+    )
 
     pop = Population(
         initial_females.copy(),
@@ -118,7 +148,12 @@ def test_density_dependence_births_cap_differs_from_posthoc_cap() -> None:
     initial_males = np.array([0, 10])
     survival = np.array([1.0, 1.0])
     fertility = np.array([0.0, 1.0])  # 10 births from the adult females
-    vr = VitalRates(survival, survival, fertility, fertility)
+    vr = VitalRates.from_age_survival(
+        female_survival=survival,
+        male_survival=survival,
+        female_fertility=fertility,
+        male_fertility=fertility,
+    )
 
     posthoc = Population(
         initial_females.copy(),
@@ -161,7 +196,12 @@ def test_deterministic_matrix_equivalence_two_sex_two_age() -> None:
     initial_males = np.array([3, 7])
     survival = np.array([1.0, 1.0])
     fertility = np.array([0.0, 2.0])
-    vr = VitalRates(survival, survival, fertility, fertility)
+    vr = VitalRates.from_age_survival(
+        female_survival=survival,
+        male_survival=survival,
+        female_fertility=fertility,
+        male_fertility=fertility,
+    )
 
     pop = Population(
         initial_females.copy(),

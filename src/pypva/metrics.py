@@ -83,3 +83,234 @@ def risk_by_generation(
         out[f"q{pct:02d}_total"] = q_vals[q_list.index(float(q))]
 
     return out
+
+
+def patch_risk_by_generation_from_result(
+    result: PVAResult,
+    *,
+    patch_names: Sequence[str],
+    quantiles: Sequence[float] = (0.05, 0.25, 0.75, 0.95),
+    extinction_threshold: int = 0,
+) -> pd.DataFrame:
+    if result.patch_trajectories is None:
+        return pd.DataFrame()
+    return patch_risk_by_generation(
+        result.patch_trajectories,
+        patch_names=patch_names,
+        quantiles=quantiles,
+        extinction_threshold=extinction_threshold,
+    )
+
+
+def patch_risk_by_generation(
+    patch_trajectories: list[pd.DataFrame],
+    *,
+    patch_names: Sequence[str],
+    extinction_threshold: int = 0,
+    quantiles: Sequence[float] = (0.05, 0.25, 0.75, 0.95),
+) -> pd.DataFrame:
+    """Compute per-patch extinction risk and abundance summaries over time."""
+    if not patch_trajectories:
+        return pd.DataFrame(
+            columns=[
+                "patch",
+                "generation",
+                "replicates",
+                "extinction_threshold",
+                "fraction_extinct",
+                "mean_total",
+                "median_total",
+            ]
+        )
+
+    patches = [str(p) for p in patch_names]
+    # Determine generation grid from the first replicate.
+    df0 = patch_trajectories[0]
+    generations = None
+    for p in patches:
+        g = df0.loc[df0["patch"] == p, "generation"].sort_values(kind="stable").to_numpy(dtype=int)
+        if generations is None:
+            generations = g
+        else:
+            if g.shape != generations.shape or not np.array_equal(g, generations):
+                raise ValueError("All patches must share the same generation grid.")
+    assert generations is not None
+
+    n_reps = len(patch_trajectories)
+    n_gens = int(generations.shape[0])
+    n_patches = len(patches)
+    totals = np.zeros((n_reps, n_gens, n_patches), dtype=float)
+
+    for r, df in enumerate(patch_trajectories):
+        for j, p in enumerate(patches):
+            sub = df.loc[df["patch"] == p].sort_values("generation", kind="stable")
+            gen = sub["generation"].to_numpy(dtype=int)
+            if gen.shape != generations.shape or not np.array_equal(gen, generations):
+                raise ValueError("All replicates must share the same generation grid per patch.")
+            totals[r, :, j] = sub["total"].to_numpy(dtype=float)
+
+    thr = int(extinction_threshold)
+    q_list = sorted({float(q) for q in quantiles} | {0.5})
+
+    rows: list[dict[str, object]] = []
+    for j, p in enumerate(patches):
+        arr = totals[:, :, j]
+        frac_extinct = (arr <= float(thr)).mean(axis=0)
+        mean_total = arr.mean(axis=0)
+        q_vals = np.quantile(arr, q_list, axis=0, method="linear")
+        median_total = q_vals[q_list.index(0.5)]
+
+        for t, gen in enumerate(generations):
+            row: dict[str, object] = {
+                "patch": p,
+                "generation": int(gen),
+                "replicates": int(n_reps),
+                "extinction_threshold": thr,
+                "fraction_extinct": float(frac_extinct[t]),
+                "mean_total": float(mean_total[t]),
+                "median_total": float(median_total[t]),
+            }
+            for q in quantiles:
+                pct = round(float(q) * 100)
+                row[f"q{pct:02d}_total"] = float(q_vals[q_list.index(float(q))][t])
+            rows.append(row)
+
+    return pd.DataFrame(rows)
+
+
+def occupancy_by_generation(
+    patch_trajectories: list[pd.DataFrame],
+    *,
+    patch_names: Sequence[str],
+    quantiles: Sequence[float] = (0.05, 0.25, 0.75, 0.95),
+) -> pd.DataFrame:
+    """Compute metapopulation occupancy summaries over time.
+
+    Occupancy is defined as `total > 0` in a patch.
+    """
+    if not patch_trajectories:
+        return pd.DataFrame(
+            columns=[
+                "generation",
+                "replicates",
+                "patches",
+                "mean_occupied_patches",
+                "median_occupied_patches",
+                "fraction_all_extinct",
+            ]
+        )
+
+    patches = [str(p) for p in patch_names]
+    df0 = patch_trajectories[0]
+    generations = None
+    for p in patches:
+        g = df0.loc[df0["patch"] == p, "generation"].sort_values(kind="stable").to_numpy(dtype=int)
+        if generations is None:
+            generations = g
+        else:
+            if g.shape != generations.shape or not np.array_equal(g, generations):
+                raise ValueError("All patches must share the same generation grid.")
+    assert generations is not None
+
+    n_reps = len(patch_trajectories)
+    n_gens = int(generations.shape[0])
+    n_patches = len(patches)
+
+    occupied = np.zeros((n_reps, n_gens), dtype=float)
+    enabled_counts = np.full((n_reps, n_gens), float(n_patches), dtype=float)
+    for r, df in enumerate(patch_trajectories):
+        occ_counts = np.zeros(n_gens, dtype=float)
+        en_counts = np.zeros(n_gens, dtype=float)
+        for p in patches:
+            sub = df.loc[df["patch"] == p].sort_values("generation", kind="stable")
+            gen = sub["generation"].to_numpy(dtype=int)
+            if gen.shape != generations.shape or not np.array_equal(gen, generations):
+                raise ValueError("All replicates must share the same generation grid per patch.")
+            occ_counts += (sub["total"].to_numpy(dtype=float) > 0).astype(float)
+            if "enabled" in sub.columns:
+                en_counts += sub["enabled"].to_numpy(dtype=bool).astype(float)
+            else:
+                en_counts += 1.0
+        occupied[r, :] = occ_counts
+        enabled_counts[r, :] = en_counts
+
+    mean_occ = occupied.mean(axis=0)
+    mean_enabled = enabled_counts.mean(axis=0)
+    q_list = sorted({float(q) for q in quantiles} | {0.5})
+    q_vals = np.quantile(occupied, q_list, axis=0, method="linear")
+    median_occ = q_vals[q_list.index(0.5)]
+    frac_all_extinct = (occupied <= 0.0).mean(axis=0)
+
+    mean_fraction = mean_occ / float(n_patches)
+    median_fraction = median_occ / float(n_patches)
+
+    with np.errstate(divide="ignore", invalid="ignore"):
+        frac_of_enabled = np.where(mean_enabled > 0.0, mean_occ / mean_enabled, np.nan)
+
+    out = pd.DataFrame(
+        {
+            "generation": generations,
+            "replicates": int(n_reps),
+            "patches": int(n_patches),
+            "mean_occupied_patches": mean_occ,
+            "median_occupied_patches": median_occ,
+            "mean_fraction_patches_occupied": mean_fraction,
+            "median_fraction_patches_occupied": median_fraction,
+            "mean_enabled_patches": mean_enabled,
+            "mean_fraction_enabled_patches_occupied": frac_of_enabled,
+            "fraction_all_extinct": frac_all_extinct,
+        }
+    )
+
+    for q in quantiles:
+        pct = round(float(q) * 100)
+        out[f"q{pct:02d}_occupied_patches"] = q_vals[q_list.index(float(q))]
+
+    return out
+
+
+def patch_colonization_events(
+    patch_trajectories: list[pd.DataFrame],
+    *,
+    patch_names: Sequence[str],
+    occupancy_threshold: int = 0,
+) -> pd.DataFrame:
+    """Identify colonization events as transitions from <= threshold to > threshold.
+
+    This works even when patches can go extinct and later be recolonized via dispersal.
+    """
+    if not patch_trajectories:
+        return pd.DataFrame(columns=["replicate", "patch", "generation"])
+
+    patches = [str(p) for p in patch_names]
+    thr = int(occupancy_threshold)
+    rows: list[dict[str, object]] = []
+    for r, df in enumerate(patch_trajectories):
+        for p in patches:
+            sub = df.loc[df["patch"] == p].sort_values("generation", kind="stable")
+            if sub.empty:
+                raise ValueError(f"Missing patch in trajectories: {p}")
+            totals = sub["total"].to_numpy(dtype=int)
+            gens = sub["generation"].to_numpy(dtype=int)
+            prev_occ = bool(totals[0] > thr)
+            for i in range(1, int(gens.shape[0])):
+                occ = bool(totals[i] > thr)
+                if (not prev_occ) and occ:
+                    rows.append({"replicate": int(r), "patch": p, "generation": int(gens[i])})
+                prev_occ = occ
+    return pd.DataFrame(rows, columns=["replicate", "patch", "generation"])
+
+
+def patch_colonization_events_from_result(
+    result: PVAResult,
+    *,
+    patch_names: Sequence[str],
+    occupancy_threshold: int = 0,
+) -> pd.DataFrame:
+    if result.patch_trajectories is None:
+        return pd.DataFrame(columns=["replicate", "patch", "generation"])
+    return patch_colonization_events(
+        result.patch_trajectories,
+        patch_names=patch_names,
+        occupancy_threshold=occupancy_threshold,
+    )

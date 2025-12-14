@@ -1,0 +1,45 @@
+# Stage-structured example configuration (schema v3+).
+#
+# Two stages: juvenile -> adult, adult stasis (plus-group-like).
+#
+# Transition matrices are unconditional survival+transition probabilities:
+#   T[i][j] = P(stage j survives and ends in stage i).
+simulation:
+  time_steps: 60
+  replicates: 50
+  q_threshold: 20
+  demo_noise: true
+  env_noise: true
+  seed: 12345
+
+model:
+  structure:
+    kind: stage
+    stages: [juvenile, adult]
+
+  vital_rates:
+    female_transition_matrix:
+      - [0.0, 0.0] # to juvenile
+      - [0.75, 0.90] # to adult (juvenile->adult, adult stasis)
+    male_transition_matrix:
+      - [0.0, 0.0]
+      - [0.75, 0.90]
+    female_fertility: [0.0, 1.2]
+    male_fertility: [0.0, 0.0]
+    env_sd_survival: 0.05
+    env_sd_fertility: 0.10
+
+  population:
+    initial_females: [40, 20]
+    initial_males: [40, 20]
+    carrying_capacity: 500
+    density_dependence: posthoc_cap
+    reproduction_stages: [1]
+    male_birth_prop: 0.5
+
+  catastrophe:
+    probability: 0.0
+    mortality_rate: 0.0
+
+outputs:
+  make_plots: true

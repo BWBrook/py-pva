@@ -448,6 +448,75 @@ def test_cli_report_regenerates_plots_from_run_folder(tmp_path) -> None:
     assert (plots_dir / "risk_over_time.png").exists()
 
 
+def test_cli_report_regenerates_metapopulation_plots(tmp_path) -> None:
+    import yaml
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg = {
+        "simulation": {
+            "time_steps": 2,
+            "replicates": 1,
+            "q_threshold": 0,
+            "demo_noise": False,
+            "env_noise": False,
+            "seed": 123,
+        },
+        "model": {
+            "vital_rates": {
+                "female_survival": [1.0],
+                "male_survival": [1.0],
+                "female_fertility": [0.0],
+                "male_fertility": [0.0],
+                "env_sd_survival": 0.0,
+                "env_sd_fertility": 0.0,
+            },
+            "metapopulation": {
+                "patches": [
+                    {
+                        "name": "patch_a",
+                        "population": {
+                            "initial_females": [10],
+                            "initial_males": [0],
+                            "carrying_capacity": None,
+                            "density_dependence": "posthoc_cap",
+                            "reproduction_age": 0,
+                            "male_birth_prop": 0.5,
+                        },
+                    },
+                    {
+                        "name": "patch_b",
+                        "population": {
+                            "initial_females": [0],
+                            "initial_males": [0],
+                            "carrying_capacity": None,
+                            "density_dependence": "posthoc_cap",
+                            "reproduction_age": 0,
+                            "male_birth_prop": 0.5,
+                        },
+                    },
+                ],
+                "dispersal": {
+                    "emigration_rate_by_class": [1.0],
+                    "destination_matrix": [[0.0, 1.0], [1.0, 0.0]],
+                },
+            },
+            "catastrophe": {"probability": 0.0, "mortality_rate": 0.0},
+        },
+        "outputs": {"make_plots": False},
+    }
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    run_dir = tmp_path / "run_out"
+    cli.main(["run", str(cfg_path), "--out", str(run_dir), "--no-plots"])
+    assert (run_dir / "patch_trajectories.csv").exists()
+
+    cli.main(["report", str(run_dir)])
+    plots_dir = run_dir / "plots"
+    assert (plots_dir / "patch_extinction_risk_over_time.png").exists()
+    assert (plots_dir / "occupancy_over_time.png").exists()
+    assert (plots_dir / "patch_carrying_capacity_over_time.png").exists()
+
+
 def test_cli_report_out_is_reproducible(tmp_path) -> None:
     cfg_path = tmp_path / "config.yaml"
     _write_small_config(cfg_path)

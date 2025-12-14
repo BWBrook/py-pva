@@ -38,6 +38,33 @@ def _read_trajectories_csv(path: Path) -> list[pd.DataFrame]:
     return out
 
 
+def _read_patch_trajectories_csv(path: Path) -> list[pd.DataFrame]:
+    try:
+        df = pd.read_csv(path)
+    except OSError as exc:
+        raise ValueError(f"Could not read file: {path}") from exc
+
+    required = {"replicate", "generation", "patch", "female", "male", "total"}
+    missing = required - set(df.columns)
+    if missing:
+        missing_str = ", ".join(sorted(missing))
+        raise ValueError(f"patch_trajectories.csv missing columns: {missing_str}")
+
+    optional: list[str] = []
+    for name in ["enabled", "carrying_capacity"]:
+        if name in df.columns:
+            optional.append(name)
+
+    cols = ["generation", "patch", *optional, "female", "male", "total"]
+
+    out: list[pd.DataFrame] = []
+    for _, g in df.groupby("replicate", sort=True):
+        g2 = g[cols].copy()
+        g2 = g2.sort_values("generation", kind="stable").reset_index(drop=True)
+        out.append(g2)
+    return out
+
+
 def _quasi_extinction_times(
     trajectories: list[pd.DataFrame],
     *,
@@ -87,8 +114,14 @@ def read_run_outputs(run_dir: str | Path) -> PVAResult:
     q_threshold = int(summary.get("q_threshold", 0))
     times = _quasi_extinction_times(trajectories, q_threshold=q_threshold)
 
+    patch_trajectories = None
+    patch_path = run_dir / "patch_trajectories.csv"
+    if patch_path.exists():
+        patch_trajectories = _read_patch_trajectories_csv(patch_path)
+
     return PVAResult(
         trajectories=trajectories,
+        patch_trajectories=patch_trajectories,
         quasi_extinction_times=times,
         summary=summary,
         metadata=metadata,

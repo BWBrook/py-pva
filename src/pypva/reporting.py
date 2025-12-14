@@ -5,7 +5,11 @@ from pathlib import Path
 
 import pandas as pd
 
-from .metrics import risk_by_generation_from_result
+from .metrics import (
+    occupancy_by_generation,
+    patch_risk_by_generation_from_result,
+    risk_by_generation_from_result,
+)
 from .result import PVAResult
 
 
@@ -77,6 +81,100 @@ class Reporter:
         ax.set_xlabel("Generation")
         ax.set_ylabel("Fraction at/below threshold")
         ax.set_title(f"{event_name.capitalize()} risk over time")
+        fig.tight_layout()
+        fig.savefig(str(output_path))
+        plt.close(fig)
+
+    def plot_patch_extinction_risk_over_time(
+        self,
+        output_path: str | Path,
+        *,
+        patch_names: list[str],
+    ) -> None:
+        if self.result.patch_trajectories is None:
+            raise ValueError("Result has no patch_trajectories")
+
+        import matplotlib.pyplot as plt
+
+        risk = patch_risk_by_generation_from_result(self.result, patch_names=patch_names)
+        fig, ax = plt.subplots(figsize=(8, 5))
+        for name in patch_names:
+            sub = risk.loc[risk["patch"] == name]
+            ax.plot(
+                sub["generation"],
+                sub["fraction_extinct"],
+                linewidth=2,
+                label=name,
+            )
+
+        ax.set_xlabel("Generation")
+        ax.set_ylabel("Fraction extinct (total == 0)")
+        ax.set_title("Per-patch extinction risk over time")
+        ax.legend()
+        fig.tight_layout()
+        fig.savefig(str(output_path))
+        plt.close(fig)
+
+    def plot_occupancy_over_time(
+        self,
+        output_path: str | Path,
+        *,
+        patch_names: list[str],
+    ) -> None:
+        if self.result.patch_trajectories is None:
+            raise ValueError("Result has no patch_trajectories")
+
+        import matplotlib.pyplot as plt
+
+        occ = occupancy_by_generation(self.result.patch_trajectories, patch_names=patch_names)
+        n_patches = int(occ["patches"].iloc[0]) if not occ.empty else len(patch_names)
+
+        fig, ax = plt.subplots(figsize=(8, 4))
+        ax.plot(
+            occ["generation"],
+            occ["mean_occupied_patches"],
+            linewidth=2,
+        )
+        ax.set_xlabel("Generation")
+        ax.set_ylabel("Mean occupied patches")
+        ax.set_title("Metapopulation occupancy over time")
+        ax.set_ylim(0, max(1, n_patches))
+        fig.tight_layout()
+        fig.savefig(str(output_path))
+        plt.close(fig)
+
+    def plot_patch_carrying_capacity_over_time(
+        self,
+        output_path: str | Path,
+        *,
+        patch_names: list[str],
+    ) -> None:
+        if self.result.patch_trajectories is None:
+            raise ValueError("Result has no patch_trajectories")
+
+        import matplotlib.pyplot as plt
+
+        df0 = self.result.patch_trajectories[0]
+        fig, ax = plt.subplots(figsize=(8, 4))
+
+        if "carrying_capacity" not in df0.columns:
+            ax.text(0.5, 0.5, "No carrying capacity data available.", ha="center", va="center")
+            ax.axis("off")
+        else:
+            for name in patch_names:
+                sub = df0.loc[df0["patch"] == name].sort_values("generation", kind="stable")
+                ax.plot(
+                    sub["generation"],
+                    sub["carrying_capacity"],
+                    linewidth=2,
+                    label=name,
+                )
+
+            ax.set_xlabel("Generation")
+            ax.set_ylabel("Carrying capacity (K)")
+            ax.set_title("Patch carrying capacity over time (replicate 0)")
+            ax.legend()
+
         fig.tight_layout()
         fig.savefig(str(output_path))
         plt.close(fig)

@@ -1,0 +1,101 @@
+schema_version: 6
+
+simulation:
+  time_steps: 50
+  replicates: 50
+  q_threshold: 20
+  demo_noise: true
+  env_noise: true
+  seed: 123
+
+model:
+  structure:
+    kind: age
+
+  vital_rates:
+    # Two age classes: 0 juvenile, 1 adult (plus-group)
+    female_survival: [0.6, 0.9]
+    male_survival: [0.6, 0.9]
+    female_fertility: [0.0, 1.5]
+    male_fertility: [0.0, 0.0]
+    env_sd_survival: 0.10
+    env_sd_fertility: 0.10
+
+  metapopulation:
+    env_correlation: 0.7
+    patches:
+      - name: patch_a
+        enabled: true
+        population:
+          initial_females: [50, 20]
+          initial_males: [50, 20]
+          carrying_capacity: 200
+          density_dependence: births_cap
+          reproduction_age: 1
+          male_birth_prop: 0.5
+        habitat:
+          updates:
+            - generation: 20
+              carrying_capacity: 250
+
+      - name: patch_b
+        enabled: true
+        population:
+          initial_females: [0, 0]
+          initial_males: [0, 0]
+          carrying_capacity: 80
+          density_dependence: births_cap
+          reproduction_age: 1
+          male_birth_prop: 0.5
+        habitat:
+          updates:
+            - generation: 25
+              carrying_capacity: 50
+
+      - name: patch_c
+        # Start disabled to demonstrate habitat enable/disable schedules.
+        enabled: false
+        population:
+          initial_females: [0, 0]
+          initial_males: [0, 0]
+          carrying_capacity: 60
+          density_dependence: births_cap
+          reproduction_age: 1
+          male_birth_prop: 0.5
+        habitat:
+          updates:
+            - generation: 10
+              enabled: true
+
+    dispersal:
+      # Per-class probability of attempting to emigrate each generation.
+      # Juveniles disperse more than adults in this toy setup.
+      emigration_rate_by_class: [0.10, 0.02]
+      destination_matrix:
+        # origin: patch_a
+        - [0.0, 0.7, 0.3]
+        # origin: patch_b
+        - [0.7, 0.0, 0.3]
+        # origin: patch_c
+        - [0.5, 0.5, 0.0]
+
+    regional_catastrophes:
+      - name: region_bc
+        patches: [patch_b, patch_c]
+        probability: 0.10
+        mortality_rate: 0.50
+
+  catastrophe:
+    # Local (per-patch) catastrophes.
+    probability: 0.05
+    mortality_rate: 0.30
+
+outputs:
+  make_plots: true
+
+uncertainty:
+  enabled: false
+  survival_multiplier: {dist: fixed, value: 1.0}
+  fertility_multiplier: {dist: fixed, value: 1.0}
+  carrying_capacity_multiplier: {dist: fixed, value: 1.0}
+

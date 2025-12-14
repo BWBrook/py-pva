@@ -650,6 +650,12 @@ def main(argv: list[str] | None = None) -> None:
             print(str(exc), file=sys.stderr)
             raise SystemExit(3) from None
 
+        patch_names: list[str] = []
+        if result.patch_trajectories is not None and result.patch_trajectories:
+            df0 = result.patch_trajectories[0]
+            gen0 = int(df0["generation"].min())
+            patch_names = [str(x) for x in df0.loc[df0["generation"] == gen0, "patch"].tolist()]
+
         dest_dir = run_dir
         if args.out is not None:
             dest_dir = Path(args.out)
@@ -675,6 +681,35 @@ def main(argv: list[str] | None = None) -> None:
                     print(str(exc), file=sys.stderr)
                     raise SystemExit(3) from None
 
+            for name in [
+                "patch_trajectories.csv",
+                "patch_risk_by_generation.csv",
+                "occupancy_by_generation.csv",
+                "patch_colonization_events.csv",
+            ]:
+                src = run_dir / name
+                if not src.exists():
+                    continue
+                dst = dest_dir / name
+                try:
+                    dst.write_bytes(src.read_bytes())
+                except OSError as exc:
+                    print(str(exc), file=sys.stderr)
+                    raise SystemExit(3) from None
+
+            plots = [
+                "plots/trajectories.png",
+                "plots/extinction_hist.png",
+                "plots/risk_over_time.png",
+            ]
+            if result.patch_trajectories is not None:
+                plots.extend(
+                    [
+                        "plots/patch_extinction_risk_over_time.png",
+                        "plots/occupancy_over_time.png",
+                        "plots/patch_carrying_capacity_over_time.png",
+                    ]
+                )
             _write_json(
                 dest_dir / "report_metadata.json",
                 {
@@ -684,11 +719,7 @@ def main(argv: list[str] | None = None) -> None:
                         "config_hash": result.metadata.config_hash,
                         "base_seed": int(result.metadata.base_seed),
                     },
-                    "plots": [
-                        "plots/trajectories.png",
-                        "plots/extinction_hist.png",
-                        "plots/risk_over_time.png",
-                    ],
+                    "plots": plots,
                 },
             )
 
@@ -698,6 +729,19 @@ def main(argv: list[str] | None = None) -> None:
         reporter.plot_trajectories(plots_dir / "trajectories.png")
         reporter.plot_extinction_hist(plots_dir / "extinction_hist.png")
         reporter.plot_risk_over_time(plots_dir / "risk_over_time.png")
+        if result.patch_trajectories is not None:
+            reporter.plot_patch_extinction_risk_over_time(
+                plots_dir / "patch_extinction_risk_over_time.png",
+                patch_names=patch_names,
+            )
+            reporter.plot_occupancy_over_time(
+                plots_dir / "occupancy_over_time.png",
+                patch_names=patch_names,
+            )
+            reporter.plot_patch_carrying_capacity_over_time(
+                plots_dir / "patch_carrying_capacity_over_time.png",
+                patch_names=patch_names,
+            )
 
         print(reporter.summary_table().to_string(index=False))
         print(f"Wrote report outputs to: {dest_dir.resolve()}")
