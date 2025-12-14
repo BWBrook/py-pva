@@ -87,5 +87,6 @@ def write_run_outputs(
         reporter = Reporter(result)
         reporter.plot_trajectories(plots_dir / "trajectories.png")
         reporter.plot_extinction_hist(plots_dir / "extinction_hist.png")
+        reporter.plot_risk_over_time(plots_dir / "risk_over_time.png")
 
     return out_dir

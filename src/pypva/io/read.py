@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from ..result import PVAResult, RunMetadata
+
+
+def _read_json(path: Path) -> object:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ValueError(f"Could not read file: {path}") from exc
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON: {path}") from exc
+
+
+def _read_trajectories_csv(path: Path) -> list[pd.DataFrame]:
+    try:
+        df = pd.read_csv(path)
+    except OSError as exc:
+        raise ValueError(f"Could not read file: {path}") from exc
+
+    required = {"replicate", "generation", "female", "male", "total"}
+    missing = required - set(df.columns)
+    if missing:
+        missing_str = ", ".join(sorted(missing))
+        raise ValueError(f"trajectories.csv missing columns: {missing_str}")
+
+    out: list[pd.DataFrame] = []
+    for _, g in df.groupby("replicate", sort=True):
+        g2 = g[["generation", "female", "male", "total"]].copy()
+        g2 = g2.sort_values("generation", kind="stable").reset_index(drop=True)
+        out.append(g2)
+    return out
+
+
+def _quasi_extinction_times(
+    trajectories: list[pd.DataFrame],
+    *,
+    q_threshold: int,
+) -> list[float]:
+    times: list[float] = []
+    thr = int(q_threshold)
+    for df in trajectories:
+        mask = df["total"] <= thr
+        if bool(mask.any()):
+            times.append(float(df.loc[mask, "generation"].iloc[0]))
+        else:
+            times.append(float("inf"))
+    return times
+
+
+def read_run_outputs(run_dir: str | Path) -> PVAResult:
+    """Read a standardized run output directory and reconstruct a `PVAResult`.
+
+    This is used by `pva report` to regenerate plots without rerunning simulations.
+    """
+
+    run_dir = Path(run_dir)
+    if not run_dir.exists() or not run_dir.is_dir():
+        raise ValueError(f"Run directory does not exist or is not a directory: {run_dir}")
+
+    meta_path = run_dir / "run_metadata.json"
+    summary_path = run_dir / "summary.json"
+    trajectories_path = run_dir / "trajectories.csv"
+    risk_path = run_dir / "risk_by_generation.csv"
+
+    for p in [meta_path, summary_path, trajectories_path, risk_path]:
+        if not p.exists():
+            raise ValueError(f"Missing required run artefact: {p.name} (in {run_dir})")
+
+    meta_raw = _read_json(meta_path)
+    if not isinstance(meta_raw, dict):
+        raise ValueError("run_metadata.json: expected a JSON object")
+    metadata = RunMetadata.from_dict(meta_raw)
+
+    summary_raw = _read_json(summary_path)
+    if not isinstance(summary_raw, dict):
+        raise ValueError("summary.json: expected a JSON object")
+    summary: dict[str, Any] = dict(summary_raw)
+
+    trajectories = _read_trajectories_csv(trajectories_path)
+    q_threshold = int(summary.get("q_threshold", 0))
+    times = _quasi_extinction_times(trajectories, q_threshold=q_threshold)
+
+    return PVAResult(
+        trajectories=trajectories,
+        quasi_extinction_times=times,
+        summary=summary,
+        metadata=metadata,
+    )

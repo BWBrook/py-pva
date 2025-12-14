@@ -1,0 +1,90 @@
+# Model assumptions and validation
+
+This page documents:
+
+- key modeling assumptions in the current engine, and
+- what the validation tests do (and do not) establish.
+
+The goal is *scientific credibility through transparency*: py-pva should be easy to audit and hard to misuse.
+
+## Model assumptions (current scope)
+
+### Discrete-time, age-structured, two-sex bookkeeping
+
+- The model is **discrete-time** with integer-valued counts.
+- State is tracked as age-class arrays for **females** and **males**.
+- The final age class is a **plus-group** (survivors remain in that class).
+
+### Order of events within a time step
+
+Within one generation step, the engine applies:
+
+1. **Survival/aging** (individuals shift forward one age class, with a plus-group at the end)
+2. **Reproduction** (births from females at/above `reproduction_age`)
+3. **Catastrophe** (optional, after reproduction)
+4. **Carrying capacity** enforcement (optional, strict `total <= K`)
+
+This ordering is important when comparing py-pva outputs to “Leslie matrix” or other projection models. In particular,
+reproduction is applied using the **post-survival** age structure (a post-breeding style census).
+
+### Quasi-extinction definition
+
+py-pva treats a replicate as quasi-extinct when:
+
+> `female + male <= q_threshold`
+
+Notes:
+
+- If the initial population is already at/below the threshold, the replicate is quasi-extinct at **generation 0**.
+- After quasi-extinction, exported trajectories are padded with zeros for the remaining time steps.
+
+### Stochasticity sources
+
+py-pva supports conceptually distinct sources of stochasticity:
+
+- **Demographic stochasticity** (`simulation.demo_noise`): binomial survival, Poisson births.
+- **Environmental stochasticity** (`simulation.env_noise`): multiplicative Normal noise on vital rates each time step.
+- **Parameter uncertainty** (`uncertainty.*`): multipliers sampled once per replicate and held constant across time.
+
+See `docs/interpretation.md` for practitioner-focused guidance.
+
+## Validation pack v1 (what we test)
+
+py-pva includes a small but growing validation battery. These tests are not “proof of correctness”, but they are
+designed to catch common modeling/software errors and to enforce key invariants.
+
+### Deterministic matrix equivalence (toy model)
+
+In deterministic mode (no demographic noise, no environmental noise), a carefully chosen two-age, two-sex toy model
+can be represented as a linear projection:
+
+> `x_{t+1} = A x_t`
+
+The test verifies that one deterministic update of the simulator matches an explicit projection matrix in a case where
+all arithmetic remains integer-valued (so rounding does not obscure equivalence).
+
+Why this matters:
+
+- It anchors the implementation to a familiar PVA toolchain (matrix projection) for a limiting case.
+- It increases confidence that survival/aging/reproduction bookkeeping is internally consistent.
+
+### Edge-case sanity battery
+
+The test suite includes checks for common edge cases:
+
+- `time_steps = 0` produces a valid run with only generation 0 recorded.
+- initial population already at/below `q_threshold` is treated as quasi-extinct at generation 0.
+- catastrophe `probability = 1` and `mortality_rate = 1` drives population to zero at generation 1.
+- initial population above `K` is strictly bounded after the first update (`total <= K`).
+
+## What validation does NOT guarantee
+
+Even with tests passing:
+
+- The parameterization may be inappropriate for a given species/system.
+- Structural assumptions (density dependence form, catastrophe structure, census timing) may not match a study’s
+  intended conceptual model.
+- Results should not be interpreted as forecasts without calibration/validation against data.
+
+py-pva is intended as an offline-first, reproducible **analysis workbench**. Use it to explore scenarios, sensitivity,
+and uncertainty — and document your assumptions.

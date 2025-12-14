@@ -157,8 +157,8 @@ def test_deterministic_matrix_equivalence_two_sex_two_age() -> None:
 
     # Two age classes: 0 juvenile, 1 adult (plus-group). This configuration yields
     # integer arithmetic so rounding does not obscure equivalence.
-    initial_females = np.array([0, 10])
-    initial_males = np.array([0, 10])
+    initial_females = np.array([10, 5])
+    initial_males = np.array([3, 7])
     survival = np.array([1.0, 1.0])
     fertility = np.array([0.0, 2.0])
     vr = VitalRates(survival, survival, fertility, fertility)
@@ -172,12 +172,15 @@ def test_deterministic_matrix_equivalence_two_sex_two_age() -> None:
     )
 
     # State vector: [f0, f1, m0, m1]
-    x = np.array([0, 10, 0, 10], dtype=float)
+    x = np.array([10, 5, 3, 7], dtype=float)
     A = np.array(
         [
-            [0.0, 1.0, 0.0, 0.0],  # f0' = 0.5*2 * f1 = 1 * f1
+            # In this model, survival happens first and reproduction uses the post-survival
+            # adults in age class 1. With survival=1 and fertility=2, we get:
+            # births = 2 * (f0 + f1), split evenly at male_birth_prop=0.5.
+            [1.0, 1.0, 0.0, 0.0],  # f0' = f0 + f1
             [1.0, 1.0, 0.0, 0.0],  # f1' = f0 + f1 (plus-group)
-            [0.0, 1.0, 0.0, 0.0],  # m0' = 0.5*2 * f1 = 1 * f1
+            [1.0, 1.0, 0.0, 0.0],  # m0' = f0 + f1
             [0.0, 0.0, 1.0, 1.0],  # m1' = m0 + m1 (plus-group)
         ]
     )

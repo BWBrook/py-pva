@@ -10,6 +10,7 @@ from .config import PVAConfig
 from .model.catastrophe import Catastrophe
 from .model.population import Population
 from .model.vital_rates import VitalRates
+from .uncertainty import apply_capacity_multiplier, sample_multiplier
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,7 +19,9 @@ class SimulationResult:
     quasi_extinction_times: list[float]
     q_threshold: int
     replicate_seeds: list[int]
-    parameter_uncertainty_enabled: bool
+    demo_noise_enabled: bool
+    env_noise_enabled: bool
+    parameter_uncertainty: dict[str, Any]
 
     def summary_dict(self) -> dict[str, Any]:
         n_replicates = len(self.quasi_extinction_times)
@@ -34,7 +37,10 @@ class SimulationResult:
             "mean_time_to_quasi_extinction": mean_time,
             "median_time_to_quasi_extinction": median_time,
             "q_threshold": self.q_threshold,
-            "parameter_uncertainty_enabled": bool(self.parameter_uncertainty_enabled),
+            "demo_noise_enabled": bool(self.demo_noise_enabled),
+            "env_noise_enabled": bool(self.env_noise_enabled),
+            "parameter_uncertainty": self.parameter_uncertainty,
+            "parameter_uncertainty_enabled": bool(self.parameter_uncertainty.get("enabled", False)),
         }
 
 
@@ -68,6 +74,11 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
     trajectories: list[pd.DataFrame] = []
     quasi_extinction_times: list[float] = []
 
+    surv_mult_samples: list[float] = []
+    fert_mult_samples: list[float] = []
+    cap_mult_samples: list[float] = []
+    cap_values: list[int] = []
+
     for seed in replicate_seeds:
         seed_seq_rep = np.random.SeedSequence(seed)
         param_ss, process_ss = seed_seq_rep.spawn(2)
@@ -75,16 +86,27 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
         rng = np.random.default_rng(process_ss)
 
         rep_vital_rates = vital_rates
+        rep_capacity = model.population.carrying_capacity
         if cfg.uncertainty.enabled:
+            surv_mult = sample_multiplier(cfg.uncertainty.survival_multiplier, param_rng)
+            fert_mult = sample_multiplier(cfg.uncertainty.fertility_multiplier, param_rng)
+            cap_mult = sample_multiplier(cfg.uncertainty.carrying_capacity_multiplier, param_rng)
+
+            surv_mult_samples.append(float(surv_mult))
+            fert_mult_samples.append(float(fert_mult))
+            cap_mult_samples.append(float(cap_mult))
+
             rep_vital_rates = rep_vital_rates.apply_parameter_uncertainty(
-                param_rng,
-                sd_survival=float(cfg.uncertainty.sd_survival),
-                sd_fertility=float(cfg.uncertainty.sd_fertility),
+                survival_multiplier=surv_mult,
+                fertility_multiplier=fert_mult,
             )
+            rep_capacity = apply_capacity_multiplier(rep_capacity, cap_mult)
+            if rep_capacity is not None:
+                cap_values.append(int(rep_capacity))
         pop = Population(
             female=np.asarray(model.population.initial_females, dtype=int),
             male=np.asarray(model.population.initial_males, dtype=int),
-            carrying_capacity=model.population.carrying_capacity,
+            carrying_capacity=rep_capacity,
             density_dependence=str(model.population.density_dependence),
             reproduction_age=model.population.reproduction_age,
             male_birth_prop=float(model.population.male_birth_prop),
@@ -100,27 +122,28 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
             }
         )
 
-        extinct_at: float = np.inf
-        for gen in range(1, cfg.simulation.time_steps + 1):
-            pop.advance_generation(
-                rep_vital_rates,
-                rng=rng,
-                catastrophe=catastrophe,
-                demo_noise=cfg.simulation.demo_noise,
-                env_noise=cfg.simulation.env_noise,
-            )
-            total_size = pop.total_population()
-            records.append(
-                {
-                    "generation": gen,
-                    "female": int(pop.female.sum()),
-                    "male": int(pop.male.sum()),
-                    "total": int(total_size),
-                }
-            )
-            if pop.is_quasi_extinct(cfg.simulation.q_threshold):
-                extinct_at = gen
-                break
+        extinct_at: float = 0.0 if pop.is_quasi_extinct(cfg.simulation.q_threshold) else np.inf
+        if extinct_at == np.inf:
+            for gen in range(1, cfg.simulation.time_steps + 1):
+                pop.advance_generation(
+                    rep_vital_rates,
+                    rng=rng,
+                    catastrophe=catastrophe,
+                    demo_noise=cfg.simulation.demo_noise,
+                    env_noise=cfg.simulation.env_noise,
+                )
+                total_size = pop.total_population()
+                records.append(
+                    {
+                        "generation": gen,
+                        "female": int(pop.female.sum()),
+                        "male": int(pop.male.sum()),
+                        "total": int(total_size),
+                    }
+                )
+                if pop.is_quasi_extinct(cfg.simulation.q_threshold):
+                    extinct_at = float(gen)
+                    break
 
         if extinct_at < np.inf and extinct_at < cfg.simulation.time_steps:
             for gen2 in range(int(extinct_at) + 1, cfg.simulation.time_steps + 1):
@@ -129,10 +152,64 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
         trajectories.append(pd.DataFrame.from_records(records))
         quasi_extinction_times.append(extinct_at)
 
+    def _stats(values: list[float]) -> dict[str, float]:
+        if not values:
+            return {
+                "mean": float("nan"),
+                "sd": float("nan"),
+                "min": float("nan"),
+                "max": float("nan"),
+            }
+        arr = np.asarray(values, dtype=float)
+        return {
+            "mean": float(arr.mean()),
+            "sd": float(arr.std(ddof=0)),
+            "min": float(arr.min()),
+            "max": float(arr.max()),
+        }
+
+    def _int_stats(values: list[int]) -> dict[str, float]:
+        if not values:
+            return {
+                "mean": float("nan"),
+                "sd": float("nan"),
+                "min": float("nan"),
+                "max": float("nan"),
+            }
+        arr = np.asarray(values, dtype=float)
+        return {
+            "mean": float(arr.mean()),
+            "sd": float(arr.std(ddof=0)),
+            "min": float(arr.min()),
+            "max": float(arr.max()),
+        }
+
+    uncertainty_summary: dict[str, Any] = {
+        "enabled": bool(cfg.uncertainty.enabled),
+        "survival_multiplier": {
+            "dist": cfg.uncertainty.survival_multiplier.dist,
+            "stats": _stats(surv_mult_samples),
+        },
+        "fertility_multiplier": {
+            "dist": cfg.uncertainty.fertility_multiplier.dist,
+            "stats": _stats(fert_mult_samples),
+        },
+        "carrying_capacity_multiplier": {
+            "dist": cfg.uncertainty.carrying_capacity_multiplier.dist,
+            "stats": _stats(cap_mult_samples),
+        },
+        "carrying_capacity_value": {
+            "enabled": cfg.uncertainty.enabled and model.population.carrying_capacity is not None,
+            "stats": _int_stats(cap_values),
+        },
+    }
+
     return SimulationResult(
         trajectories=trajectories,
         quasi_extinction_times=quasi_extinction_times,
         q_threshold=cfg.simulation.q_threshold,
         replicate_seeds=replicate_seeds,
-        parameter_uncertainty_enabled=bool(cfg.uncertainty.enabled),
+        demo_noise_enabled=bool(cfg.simulation.demo_noise),
+        env_noise_enabled=bool(cfg.simulation.env_noise),
+        parameter_uncertainty=uncertainty_summary,
     )

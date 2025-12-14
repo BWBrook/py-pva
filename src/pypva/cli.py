@@ -12,6 +12,9 @@ import pandas as pd
 from ._version import __version__
 from .api import ConfigError, load_config, run, write_outputs
 from .config import template_config, write_yaml
+from .config_path import set_by_path
+from .gsa import GSASpecError, load_gsa_spec, run_gsa, write_gsa_outputs
+from .io.read import read_run_outputs
 from .metrics import risk_by_generation_from_result
 from .reporting import Reporter
 
@@ -113,6 +116,58 @@ def _build_parser() -> argparse.ArgumentParser:
         help="One or more YAML scalars (e.g., 0 0.1 0.2).",
     )
 
+    rep_p = sub.add_parser(
+        "report",
+        help="Regenerate plots from an existing run output folder (no re-simulation).",
+    )
+    rep_p.add_argument("run_dir", help="Path to a run output folder (with trajectories.csv, etc).")
+    rep_p.add_argument(
+        "--out",
+        default=None,
+        help=(
+            "Optional report output directory. If provided, a report folder is written there. "
+            "If omitted, plots are written into <run_dir>/plots."
+        ),
+    )
+    rep_p.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Allow writing into a non-empty output directory when using --out.",
+    )
+
+    gsa_p = sub.add_parser(
+        "gsa",
+        help="Global sensitivity analysis (PRCC) with Latin hypercube sampling.",
+    )
+    gsa_p.add_argument("config", help="Path to the base YAML config.")
+    gsa_p.add_argument(
+        "--spec",
+        required=True,
+        help="Path to a GSA spec YAML (parameters, samples).",
+    )
+    gsa_p.add_argument("--out", required=True, help="Output directory for the GSA report.")
+    gsa_p.add_argument(
+        "--overwrite", action="store_true", help="Allow writing into a non-empty output directory."
+    )
+    gsa_p.add_argument("--no-plots", action="store_true", help="Skip generating plots.")
+    gsa_p.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help=(
+            "Override the base seed used for sampling and (by default) for simulation runs. "
+            "Recommended for reproducible analyses."
+        ),
+    )
+    gsa_p.add_argument(
+        "--independent-seeds",
+        action="store_true",
+        help=(
+            "Use an independent per-sample simulation seed schedule instead of "
+            "common random numbers."
+        ),
+    )
+
     return parser
 
 
@@ -168,41 +223,41 @@ def _parse_yaml_scalar(text: str) -> object:
     return yaml.safe_load(text)
 
 
-def _parse_path(path: str) -> list[tuple[str, int | None]]:
-    parts: list[tuple[str, int | None]] = []
-    for seg in path.split("."):
-        m = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)(?:\[(\d+)\])?", seg)
-        if not m:
-            raise ValueError(f"Invalid param path segment: {seg!r}")
-        key = str(m.group(1))
-        idx = int(m.group(2)) if m.group(2) is not None else None
-        parts.append((key, idx))
-    return parts
+def _expand_int_range_token(token: str) -> list[int] | None:
+    """Expand an integer range token like '1:5' or '1:5:2' (inclusive).
 
+    This is intentionally limited to integers to keep sweep grids deterministic and
+    avoid floating-point representation surprises in configs/hashes.
+    """
+    m = re.fullmatch(r"(-?\d+):(-?\d+)(?::(-?\d+))?", token)
+    if not m:
+        return None
 
-def _set_by_path(data: dict[str, object], path: str, value: object) -> None:
-    parts = _parse_path(path)
-    cur: object = data
-    for key, idx in parts[:-1]:
-        if not isinstance(cur, dict) or key not in cur:
-            raise ValueError(f"Param path does not exist: {path!r}")
-        cur = cur[key]
-        if idx is not None:
-            if not isinstance(cur, list) or idx < 0 or idx >= len(cur):
-                raise ValueError(f"Param path index out of range: {path!r}")
-            cur = cur[idx]
+    start = int(m.group(1))
+    stop = int(m.group(2))
+    step_raw = m.group(3)
+    step = (1 if stop >= start else -1) if step_raw is None else int(step_raw)
 
-    last_key, last_idx = parts[-1]
-    if not isinstance(cur, dict) or last_key not in cur:
-        raise ValueError(f"Param path does not exist: {path!r}")
-    if last_idx is None:
-        cur[last_key] = value
-        return
+    if step == 0:
+        raise ValueError("Sweep range step must be non-zero")
+    if (stop - start) * step < 0:
+        raise ValueError("Sweep range step has the wrong sign for start/stop")
 
-    container = cur[last_key]
-    if not isinstance(container, list) or last_idx < 0 or last_idx >= len(container):
-        raise ValueError(f"Param path index out of range: {path!r}")
-    container[last_idx] = value
+    out: list[int] = []
+    cur = start
+    if step > 0:
+        while cur <= stop:
+            out.append(cur)
+            cur += step
+    else:
+        while cur >= stop:
+            out.append(cur)
+            cur += step
+
+    # Guardrail: avoid accidental massive expansions from a typo.
+    if len(out) > 10_000:
+        raise ValueError("Sweep range expands to > 10,000 values; refuse for safety")
+    return out
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -482,7 +537,11 @@ def main(argv: list[str] | None = None) -> None:
         raw_values: list[object] = []
         for txt in args.values:
             try:
-                raw_values.append(_parse_yaml_scalar(txt))
+                expanded = _expand_int_range_token(txt)
+                if expanded is not None:
+                    raw_values.extend(expanded)
+                else:
+                    raw_values.append(_parse_yaml_scalar(txt))
             except Exception as exc:  # pragma: no cover
                 raise SystemExit(f"Could not parse sweep value {txt!r}: {exc}") from exc
 
@@ -497,7 +556,7 @@ def main(argv: list[str] | None = None) -> None:
         for name, raw_value in zip(point_names, raw_values, strict=True):
             dct = base_cfg.to_dict()
             try:
-                _set_by_path(dct, str(args.param), raw_value)
+                set_by_path(dct, str(args.param), raw_value)
             except ValueError as exc:
                 print(str(exc), file=sys.stderr)
                 raise SystemExit(2) from exc
@@ -581,6 +640,157 @@ def main(argv: list[str] | None = None) -> None:
 
         print(df.drop(columns=["point_dir"]).to_string(index=False))
         print(f"Wrote sweep outputs to: {out_dir.resolve()}")
+        return
+
+    if args.command == "report":
+        run_dir = Path(args.run_dir)
+        try:
+            result = read_run_outputs(run_dir)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(3) from None
+
+        dest_dir = run_dir
+        if args.out is not None:
+            dest_dir = Path(args.out)
+            try:
+                _ensure_output_dir(dest_dir, overwrite=args.overwrite)
+            except (OSError, ValueError) as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(3) from None
+
+            # Copy core artefacts so the report folder is self-contained.
+            for name in [
+                "config.normalized.yaml",
+                "run_metadata.json",
+                "summary.json",
+                "trajectories.csv",
+                "risk_by_generation.csv",
+            ]:
+                src = run_dir / name
+                dst = dest_dir / name
+                try:
+                    dst.write_bytes(src.read_bytes())
+                except OSError as exc:
+                    print(str(exc), file=sys.stderr)
+                    raise SystemExit(3) from None
+
+            _write_json(
+                dest_dir / "report_metadata.json",
+                {
+                    "package_version": __version__,
+                    "source": {
+                        "schema_version": int(result.metadata.schema_version),
+                        "config_hash": result.metadata.config_hash,
+                        "base_seed": int(result.metadata.base_seed),
+                    },
+                    "plots": [
+                        "plots/trajectories.png",
+                        "plots/extinction_hist.png",
+                        "plots/risk_over_time.png",
+                    ],
+                },
+            )
+
+        plots_dir = dest_dir / "plots"
+        plots_dir.mkdir(parents=True, exist_ok=True)
+        reporter = Reporter(result)
+        reporter.plot_trajectories(plots_dir / "trajectories.png")
+        reporter.plot_extinction_hist(plots_dir / "extinction_hist.png")
+        reporter.plot_risk_over_time(plots_dir / "risk_over_time.png")
+
+        print(reporter.summary_table().to_string(index=False))
+        print(f"Wrote report outputs to: {dest_dir.resolve()}")
+        return
+
+    if args.command == "gsa":
+        out_dir = Path(args.out)
+        try:
+            _ensure_output_dir(out_dir, overwrite=args.overwrite)
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(3) from None
+
+        try:
+            base_cfg = load_config(args.config)
+        except ConfigError as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(2) from exc
+
+        try:
+            spec = load_gsa_spec(args.spec)
+        except GSASpecError as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(2) from exc
+
+        spec_payload: dict[str, object] = {
+            "method": spec.method,
+            "samples": int(spec.samples),
+            "metric": spec.metric,
+            "parameters": [
+                {
+                    "path": p.path,
+                    "dist": p.dist,
+                    "low": p.low,
+                    "high": p.high,
+                    "dtype": p.dtype,
+                }
+                for p in spec.parameters
+            ],
+        }
+
+        # Choose a deterministic base seed for the analysis.
+        seed_strategy = "independent"
+        base_seed: int | None = None
+        if args.seed is not None:
+            base_seed = int(args.seed)
+            seed_strategy = "cli_override"
+        elif base_cfg.simulation.seed is not None:
+            base_seed = int(base_cfg.simulation.seed)
+            seed_strategy = "config_seed_common"
+        else:
+            base_norm = dataclasses.replace(
+                base_cfg, simulation=dataclasses.replace(base_cfg.simulation, seed=0)
+            )
+            base_seed = _derive_uint32_seed(
+                {
+                    "command": "gsa",
+                    "base_config": base_norm.to_dict(),
+                    "spec": spec_payload,
+                }
+            )
+            seed_strategy = "derived_common_seed"
+
+        try:
+            gsa = run_gsa(
+                base_cfg,
+                spec,
+                base_seed=int(base_seed),
+                independent_seeds=bool(args.independent_seeds),
+            )
+        except (ConfigError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(2) from None
+
+        # Extend metadata with CLI-level provenance.
+        gsa.metadata["seed_strategy"] = seed_strategy
+        gsa.metadata["base_config_hash"] = base_cfg.config_hash()
+        gsa.metadata["base_config_file"] = str(Path(args.config).name)
+        gsa.metadata["spec"] = spec_payload
+
+        try:
+            gsa_out = write_gsa_outputs(
+                gsa,
+                out_dir,
+                overwrite=args.overwrite,
+                make_plots=not bool(args.no_plots),
+            )
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(3) from None
+
+        print(gsa.indices.to_string(index=False))
+        print(f"Wrote GSA outputs to: {gsa_out.resolve()}")
         return
 
     raise SystemExit(2)

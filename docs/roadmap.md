@@ -63,12 +63,12 @@ The long-run goal is a credible open-source replacement for mainstream PVA workf
 
 ## Analysis workbench + credibility (0.3.x line)
 
-- [ ] **WP-001**: Parameter sweep workflow (`pva sweep`) with decision-ready sweep report artefacts
-- [ ] **WP-002**: Parameter uncertainty (epistemic) as distributions, cleanly separated from process variability
-- [ ] **WP-003**: Fair comparisons by default (common random numbers) for `pva compare` + compare metadata
-- [ ] **WP-004**: Validation pack v1 (toy matrix equivalence + edge-case sanity battery + documented assumptions)
-- [ ] **WP-005**: “Results reader” workflow (`pva report`) that regenerates plots/reports from an output folder
-- [ ] **WP-006**: Global sensitivity analysis (GSA) workflow (seeded, offline) with a single report folder
+- [x] **WP-001**: Parameter sweep workflow (`pva sweep`) with decision-ready sweep report artefacts
+- [x] **WP-002**: Parameter uncertainty (epistemic) as distributions, cleanly separated from process variability
+- [x] **WP-003**: Fair comparisons by default (common random numbers) for `pva compare` + compare metadata
+- [x] **WP-004**: Validation pack v1 (toy matrix equivalence + edge-case sanity battery + documented assumptions)
+- [x] **WP-005**: “Results reader” workflow (`pva report`) that regenerates plots/reports from an output folder
+- [x] **WP-006**: Global sensitivity analysis (GSA) workflow (seeded, offline) with a single report folder
 
 ## Metapopulation + stage structure core (RAMAS-class foundations) (0.4.x line)
 

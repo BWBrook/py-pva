@@ -48,10 +48,9 @@ class VitalRates:
 
     def apply_parameter_uncertainty(
         self,
-        rng: np.random.Generator,
         *,
-        sd_survival: float,
-        sd_fertility: float,
+        survival_multiplier: float = 1.0,
+        fertility_multiplier: float = 1.0,
     ) -> VitalRates:
         """Return a new `VitalRates` with parameter uncertainty applied once.
 
@@ -60,22 +59,13 @@ class VitalRates:
         `apply_environmental_noise`, which perturbs rates per time step.
         """
 
-        f_survival = self.female_survival
-        m_survival = self.male_survival
-        f_fertility = self.female_fertility
-        m_fertility = self.male_fertility
+        surv = float(survival_multiplier)
+        fert = float(fertility_multiplier)
 
-        if sd_survival > 0.0:
-            f_survival_noise = rng.normal(1.0, sd_survival, size=f_survival.shape)
-            m_survival_noise = rng.normal(1.0, sd_survival, size=m_survival.shape)
-            f_survival = np.clip(f_survival * f_survival_noise, 0.0, 1.0)
-            m_survival = np.clip(m_survival * m_survival_noise, 0.0, 1.0)
-
-        if sd_fertility > 0.0:
-            f_fertility_noise = rng.normal(1.0, sd_fertility, size=f_fertility.shape)
-            m_fertility_noise = rng.normal(1.0, sd_fertility, size=m_fertility.shape)
-            f_fertility = np.clip(f_fertility * f_fertility_noise, 0.0, None)
-            m_fertility = np.clip(m_fertility * m_fertility_noise, 0.0, None)
+        f_survival = np.clip(self.female_survival * surv, 0.0, 1.0)
+        m_survival = np.clip(self.male_survival * surv, 0.0, 1.0)
+        f_fertility = np.clip(self.female_fertility * fert, 0.0, None)
+        m_fertility = np.clip(self.male_fertility * fert, 0.0, None)
 
         return VitalRates(
             female_survival=f_survival,

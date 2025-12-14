@@ -8,6 +8,12 @@ Entries:
 - 2025-12-14_inherited-repo-state.md
 - 2025-12-14_mvp-packaging-cli-and-artefacts.md
 - 2025-12-14_public-api-and-ci-smoke.md
+- 2025-12-14_wp001-sweep-range-and-artefacts.md
+- 2025-12-14_wp002-parameter-uncertainty-distributions.md
+- 2025-12-14_wp003-compare-fair-seeds-and-metadata.md
+- 2025-12-14_wp004-validation-pack-v1.md
+- 2025-12-14_wp005-results-reader-report-command.md
+- 2025-12-14_wp006-global-sensitivity-analysis-prcc.md
 - 2025-12-14_pi-round1-release-hardening.md
 - 2025-12-14_pi-round1-artefact-refresh.md
 - 2025-12-14_pi-review-zip-naming.md

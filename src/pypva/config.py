@@ -14,7 +14,7 @@ class ConfigError(ValueError):
     """Raised when a configuration file is invalid."""
 
 
-CURRENT_SCHEMA_VERSION = 1
+CURRENT_SCHEMA_VERSION = 2
 
 
 def _require(condition: bool, message: str) -> None:
@@ -165,21 +165,61 @@ class OutputsConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class MultiplierDistributionConfig:
+    """Distribution spec for a positive multiplier around 1.0.
+
+    Supported distributions:
+    - `fixed`: return `value`
+    - `normal`: Normal(1.0, sd) truncated at >= 0
+    - `lognormal`: LogNormal(mu=-0.5*sigma^2, sigma) (E[multiplier]=1.0)
+    - `uniform`: Uniform(low, high)
+    """
+
+    dist: str = "fixed"
+    value: float = 1.0
+    sd: float = 0.0
+    sigma: float = 0.0
+    low: float = 1.0
+    high: float = 1.0
+
+    def validate(self, *, context: str) -> None:
+        _require(
+            self.dist in {"fixed", "normal", "lognormal", "uniform"},
+            f"{context}: dist must be one of: fixed, normal, lognormal, uniform",
+        )
+        _require(self.value >= 0.0, f"{context}: value must be >= 0")
+        _require(self.sd >= 0.0, f"{context}: sd must be >= 0")
+        _require(self.sigma >= 0.0, f"{context}: sigma must be >= 0")
+        _require(self.low >= 0.0, f"{context}: low must be >= 0")
+        _require(self.high >= self.low, f"{context}: high must be >= low")
+
+
+@dataclass(frozen=True, slots=True)
 class ParameterUncertaintyConfig:
     """Epistemic uncertainty (parameter uncertainty) configuration.
 
     This is distinct from `simulation.env_noise`, which applies environmental noise
     per time step. Parameter uncertainty represents uncertainty about the *mean*
-    vital rates and is sampled once per replicate.
+    parameters and is sampled once per replicate.
     """
 
     enabled: bool = False
-    sd_survival: float = 0.0
-    sd_fertility: float = 0.0
+    survival_multiplier: MultiplierDistributionConfig = dataclasses.field(
+        default_factory=MultiplierDistributionConfig
+    )
+    fertility_multiplier: MultiplierDistributionConfig = dataclasses.field(
+        default_factory=MultiplierDistributionConfig
+    )
+    carrying_capacity_multiplier: MultiplierDistributionConfig = dataclasses.field(
+        default_factory=MultiplierDistributionConfig
+    )
 
     def validate(self) -> None:
-        _require(self.sd_survival >= 0.0, "uncertainty: sd_survival must be >= 0")
-        _require(self.sd_fertility >= 0.0, "uncertainty: sd_fertility must be >= 0")
+        self.survival_multiplier.validate(context="uncertainty.survival_multiplier")
+        self.fertility_multiplier.validate(context="uncertainty.fertility_multiplier")
+        self.carrying_capacity_multiplier.validate(
+            context="uncertainty.carrying_capacity_multiplier"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +243,15 @@ class PVAConfig:
         self.simulation.validate()
         self.model.validate()
         self.uncertainty.validate()
+        if self.uncertainty.enabled:
+            cap = self.model.population.carrying_capacity
+            dist = self.uncertainty.carrying_capacity_multiplier.dist
+            value = float(self.uncertainty.carrying_capacity_multiplier.value)
+            if cap is None and (dist != "fixed" or value != 1.0):
+                raise ConfigError(
+                    "uncertainty.carrying_capacity_multiplier is set, but "
+                    "model.population.carrying_capacity is null"
+                )
 
     def resolved_seed(self) -> PVAConfig:
         """Return a copy of this config with an explicit seed set.
@@ -264,7 +313,12 @@ def template_config() -> PVAConfig:
         simulation=sim,
         model=model,
         outputs=OutputsConfig(make_plots=True),
-        uncertainty=ParameterUncertaintyConfig(enabled=False, sd_survival=0.0, sd_fertility=0.0),
+        uncertainty=ParameterUncertaintyConfig(
+            enabled=False,
+            survival_multiplier=MultiplierDistributionConfig(dist="fixed", value=1.0),
+            fertility_multiplier=MultiplierDistributionConfig(dist="fixed", value=1.0),
+            carrying_capacity_multiplier=MultiplierDistributionConfig(dist="fixed", value=1.0),
+        ),
     )
 
 
@@ -326,6 +380,81 @@ def _from_legacy_dict(data: dict[str, Any]) -> PVAConfig:
     )
 
 
+def _infer_schema_version(data: dict[str, Any]) -> int:
+    """Infer schema version when `schema_version` is missing.
+
+    Policy:
+    - If explicitly provided, honor it.
+    - If missing, assume the current schema *unless* we detect legacy v1 uncertainty keys.
+    """
+    if "schema_version" in data:
+        raw = data.get("schema_version")
+        try:
+            return int(raw)  # type: ignore[arg-type]
+        except (TypeError, ValueError) as exc:
+            raise ConfigError("schema_version: expected an integer") from exc
+
+    unc_raw = data.get("uncertainty")
+    if isinstance(unc_raw, dict) and ("sd_survival" in unc_raw or "sd_fertility" in unc_raw):
+        return 1
+    return CURRENT_SCHEMA_VERSION
+
+
+def _migrate_v1_to_v2(data: dict[str, Any]) -> dict[str, Any]:
+    """Migrate schema v1 -> v2.
+
+    v1 uncertainty shape:
+      uncertainty: { enabled, sd_survival, sd_fertility }
+
+    v2 uncertainty shape:
+      uncertainty:
+        enabled: bool
+        survival_multiplier: { dist, ... }
+        fertility_multiplier: { dist, ... }
+        carrying_capacity_multiplier: { dist, ... }
+    """
+    out: dict[str, Any] = dict(data)
+    out["schema_version"] = 2
+
+    unc_raw = data.get("uncertainty", {})
+    if unc_raw is None:
+        unc_raw = {}
+    if not isinstance(unc_raw, dict):
+        raise ConfigError("uncertainty: expected a mapping")
+
+    enabled = bool(unc_raw.get("enabled", False))
+    sd_survival = float(unc_raw.get("sd_survival", 0.0))
+    sd_fertility = float(unc_raw.get("sd_fertility", 0.0))
+
+    out["uncertainty"] = {
+        "enabled": enabled,
+        "survival_multiplier": {"dist": "normal", "sd": sd_survival},
+        "fertility_multiplier": {"dist": "normal", "sd": sd_fertility},
+        "carrying_capacity_multiplier": {"dist": "fixed", "value": 1.0},
+    }
+    return out
+
+
+def _parse_multiplier_distribution(
+    raw: object,
+    *,
+    context: str,
+) -> MultiplierDistributionConfig:
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{context}: expected a mapping")
+    _require_keys(raw, {"dist", "value", "sd", "sigma", "low", "high"}, context=context)
+    return MultiplierDistributionConfig(
+        dist=str(raw.get("dist", "fixed")),
+        value=float(raw.get("value", 1.0)),
+        sd=float(raw.get("sd", 0.0)),
+        sigma=float(raw.get("sigma", 0.0)),
+        low=float(raw.get("low", 1.0)),
+        high=float(raw.get("high", 1.0)),
+    )
+
+
 def from_dict(data: dict[str, Any]) -> PVAConfig:
     if "simulation" not in data and "model" not in data:
         return _from_legacy_dict(data)
@@ -334,11 +463,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         data, {"schema_version", "simulation", "model", "outputs", "uncertainty"}, context="config"
     )
 
-    schema_version_raw = data.get("schema_version", CURRENT_SCHEMA_VERSION)
-    try:
-        schema_version = int(schema_version_raw)
-    except (TypeError, ValueError) as exc:
-        raise ConfigError("schema_version: expected an integer") from exc
+    schema_version = _infer_schema_version(data)
     _require(schema_version >= 1, "schema_version must be >= 1")
     _require(
         schema_version <= CURRENT_SCHEMA_VERSION,
@@ -347,6 +472,10 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             f"({CURRENT_SCHEMA_VERSION}); please upgrade py-pva"
         ),
     )
+
+    if schema_version == 1 and CURRENT_SCHEMA_VERSION == 2:
+        data = _migrate_v1_to_v2(data)
+        schema_version = 2
 
     sim_raw = data.get("simulation", {})
     if not isinstance(sim_raw, dict):
@@ -450,13 +579,23 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         raise ConfigError("uncertainty: expected a mapping")
     _require_keys(
         uncertainty_raw,
-        {"enabled", "sd_survival", "sd_fertility"},
+        {"enabled", "survival_multiplier", "fertility_multiplier", "carrying_capacity_multiplier"},
         context="uncertainty",
     )
     uncertainty = ParameterUncertaintyConfig(
         enabled=bool(uncertainty_raw.get("enabled", False)),
-        sd_survival=float(uncertainty_raw.get("sd_survival", 0.0)),
-        sd_fertility=float(uncertainty_raw.get("sd_fertility", 0.0)),
+        survival_multiplier=_parse_multiplier_distribution(
+            uncertainty_raw.get("survival_multiplier", {}),
+            context="uncertainty.survival_multiplier",
+        ),
+        fertility_multiplier=_parse_multiplier_distribution(
+            uncertainty_raw.get("fertility_multiplier", {}),
+            context="uncertainty.fertility_multiplier",
+        ),
+        carrying_capacity_multiplier=_parse_multiplier_distribution(
+            uncertainty_raw.get("carrying_capacity_multiplier", {}),
+            context="uncertainty.carrying_capacity_multiplier",
+        ),
     )
 
     cfg = PVAConfig(

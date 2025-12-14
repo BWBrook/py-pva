@@ -12,6 +12,7 @@ nav:
   - Interpretation: interpretation.md
   - Product Brief: product_brief.md
   - Architecture: architecture.md
+  - Validation: validation.md
   - Workflow: workflow.md
   - Roadmap: roadmap.md
   - Decisions: decisions.md
@@ -30,6 +31,12 @@ nav:
       - 2025-12-14 — Sweeps + Uncertainty + Fair Compare: log/2025-12-14_sweeps-uncertainty-fair-compare.md
       - 2025-12-14 — Config Schema Versioning: log/2025-12-14_config-schema-versioning.md
       - 2025-12-14 — Public API + CI Smoke: log/2025-12-14_public-api-and-ci-smoke.md
+      - 2025-12-14 — WP-001 Sweep Refresh: log/2025-12-14_wp001-sweep-range-and-artefacts.md
+      - 2025-12-14 — WP-002 Parameter Uncertainty: log/2025-12-14_wp002-parameter-uncertainty-distributions.md
+      - 2025-12-14 — WP-003 Fair Compare Seeding: log/2025-12-14_wp003-compare-fair-seeds-and-metadata.md
+      - 2025-12-14 — WP-004 Validation Pack: log/2025-12-14_wp004-validation-pack-v1.md
+      - 2025-12-14 — WP-005 Results Reader: log/2025-12-14_wp005-results-reader-report-command.md
+      - 2025-12-14 — WP-006 Global Sensitivity: log/2025-12-14_wp006-global-sensitivity-analysis-prcc.md
       - Index: log/README.md
 
 theme:

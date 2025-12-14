@@ -73,6 +73,17 @@ Add a new entry whenever you make a choice that meaningfully constrains future w
 
 **Rationale:** Avoids misinterpretation by practitioners; quasi-extinction thresholds are decision-relevant and common in PVAs, but must not be presented as biological extinction unless `q_threshold == 0`.
 
+## 2025-12-14 — Quasi-extinction can occur at generation 0
+
+**Decision:** If the initial population is already at/below the quasi-extinction threshold, record:
+
+- `time_to_quasi_extinction = 0`, and
+- pad the remaining generations with zeros in exported trajectories (consistent with post-threshold behavior).
+
+**Rationale:** This avoids an off-by-one artifact where a replicate that starts below the threshold would be reported as
+quasi-extinct at generation 1 (or never, when `time_steps=0`). It also aligns the engine with the standard interpretation
+of “time to (quasi-)extinction” in discrete-time PVAs.
+
 ## 2025-12-14 — Seed override is a resolved-config change
 
 **Decision:** `pva run --seed X` is treated as producing a single resolved config (including seed), and that resolved config is:
@@ -90,6 +101,34 @@ Add a new entry whenever you make a choice that meaningfully constrains future w
 * `3`: runtime/export/IO errors (e.g., output dir not empty without `--overwrite`)
 
 **Rationale:** The CLI is practitioner-facing; failures should be interpretable and fixable without Python traceback literacy.
+
+## 2025-12-14 — Results reader workflow (`pva report`)
+
+**Decision:** Provide a results reader command `pva report` that regenerates standard plots from an existing run output
+folder without rerunning simulations.
+
+Behavior:
+
+- Default: write plots into `<run_dir>/plots/` (refresh in place).
+- With `--out <dir>`: write a self-contained report folder by copying core run artefacts
+  (`config.normalized.yaml`, `run_metadata.json`, `summary.json`, `trajectories.csv`, `risk_by_generation.csv`) and
+  writing regenerated plots under `plots/`.
+
+**Rationale:** Practitioners often need to regenerate visuals offline (or after disabling plots during a large run)
+without re-running simulations; keeping the report folder self-contained supports sharing and audit trails.
+
+## 2025-12-14 — Global sensitivity analysis method (LHS + PRCC)
+
+**Decision:** Implement the first global sensitivity workflow (`pva gsa`) using:
+
+- Latin hypercube sampling (LHS) over user-defined parameter ranges
+- PRCC (partial rank correlation coefficient) as the sensitivity index for `quasi_extinction_probability`
+
+The workflow is driven by a separate YAML spec file (`--spec`) rather than expanding the core run config schema.
+
+**Rationale:** PRCC + LHS is a widely used, offline-friendly screening method that is relatively cheap compared to
+variance-based Sobol indices, and can be implemented deterministically without heavy dependencies. Keeping the GSA spec
+separate avoids frequent breaking changes to the main simulation config schema.
 
 ## 2025-12-14 — PI review ZIP naming convention
 
@@ -153,12 +192,31 @@ reproducibility even when configs disagree on seeds.
 
 **Decision:** Add an `uncertainty` config section representing **parameter uncertainty** (epistemic uncertainty):
 
-* sampled once per replicate as multiplicative Normal noise on vital rates
+* sampled once per replicate as multiplicative **multiplier distributions** on mean vital rates (and optionally `K`)
 * held constant across time steps
 * implemented using a *separate RNG stream* derived from each replicate seed (so process-noise RNG draws remain aligned)
 
 **Rationale:** Separates parameter uncertainty from environmental stochasticity (`simulation.env_noise`), keeps runs
 deterministic, and preserves common random numbers for fair scenario comparisons.
+
+## 2025-12-14 — Parameter uncertainty distributions (schema v2)
+
+**Decision:** Express epistemic uncertainty as **multiplier distribution specs** (positive multipliers around 1.0):
+
+* `uncertainty.survival_multiplier` (applied to female+male survival arrays)
+* `uncertainty.fertility_multiplier` (applied to female+male fertility arrays)
+* `uncertainty.carrying_capacity_multiplier` (applied to carrying capacity `K`, if set)
+
+Supported `dist` values: `fixed`, `normal`, `lognormal`, `uniform`.
+
+Schema changes:
+
+* bump config `schema_version` from `1` → `2`
+* accept/migrate v1 uncertainty keys (`sd_survival`, `sd_fertility`) into v2 multiplier specs
+
+**Rationale:** Moving from “just SDs” to explicit distribution objects makes the uncertainty mechanism extensible
+(without repeated schema breaks), allows `K` uncertainty in the same framework, keeps determinism (seeded sampling),
+and keeps configs self-describing for audit/reproducibility.
 
 ## 2025-12-14 — Parameter sweep workflow (`pva sweep`)
 
@@ -170,13 +228,27 @@ deterministic, and preserves common random numbers for fair scenario comparisons
 **Rationale:** Parameter sensitivity screening is a core practitioner workflow; implementing it as a first-class CLI
 command keeps the workflow reproducible and shareable.
 
+## 2025-12-14 — Sweep value range shorthand (integers only)
+
+**Decision:** Support an inclusive integer range shorthand in `pva sweep --values`:
+
+- `start:stop` (step defaults to `+1` or `-1` depending on direction)
+- `start:stop:step`
+
+This shorthand expands only when all three components are integers; other values continue to be parsed as YAML scalars.
+
+**Rationale:** Many practitioner sweeps are over integer controls (e.g., carrying capacity `K`, thresholds, horizon).
+Restricting the shorthand to integers avoids floating-point representation surprises in normalized YAML/config hashing
+and keeps sweep grids deterministic and easy to reason about.
+
 ## 2025-12-14 — Config schema versioning (`schema_version`) and migration command
 
-**Decision:** Add a top-level integer `schema_version` to YAML configs (current supported version: `1`) and provide
+**Decision:** Add a top-level integer `schema_version` to YAML configs (current supported version: `2`) and provide
 `pva migrate` to rewrite configs into the current schema.
 
 * If `schema_version` is omitted, treat the config as the current supported schema.
 * If a config declares a newer `schema_version` than supported, fail fast with a clear error.
+* If a config is schema `1`, migrate it to schema `2` (including v1 uncertainty fields).
 * Legacy flat configs (pre-`simulation`/`model` structure) are treated as an older format and can be rewritten into
   the current schema via `pva migrate`.
 

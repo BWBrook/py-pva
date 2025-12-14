@@ -1,4 +1,4 @@
-# Config reference (MVP)
+# Config reference
 
 This page documents the **MVP YAML configuration schema** used by:
 
@@ -6,8 +6,10 @@ This page documents the **MVP YAML configuration schema** used by:
 - `pva validate config.yaml`
 - `pva migrate config.yaml --out migrated.yaml`
 - `pva run config.yaml --out results/`
+- `pva report results/`
 - `pva compare config_a.yaml config_b.yaml --out comparison/`
 - `pva sweep config.yaml --param ... --values ... --out sweep/`
+- `pva gsa config.yaml --spec gsa_spec.yaml --out gsa/`
 
 The canonical example is `example_params.yaml` in the repo root.
 
@@ -24,7 +26,7 @@ A config is a YAML mapping with these top-level keys:
 Example:
 
 ```yaml
-schema_version: 1
+schema_version: 2
 
 simulation:
   time_steps: 100
@@ -44,8 +46,9 @@ outputs:
 
 uncertainty:
   enabled: false
-  sd_survival: 0.0
-  sd_fertility: 0.0
+  survival_multiplier: {dist: fixed, value: 1.0}
+  fertility_multiplier: {dist: fixed, value: 1.0}
+  carrying_capacity_multiplier: {dist: fixed, value: 1.0}
 ```
 
 ## `schema_version`
@@ -55,6 +58,11 @@ uncertainty:
 - If omitted, py-pva assumes the current supported schema version.
 - If a config declares a **newer** schema version than the installed py-pva supports, py-pva fails fast with a
   clear error.
+
+Notes:
+
+- The current schema is `2`.
+- Schema `1` configs are still accepted and will be migrated to schema `2` during loading and by `pva migrate`.
 
 To rewrite an older config into the current schema (including filling default sections/fields), use:
 
@@ -221,6 +229,7 @@ If `true`, `pva run` writes plots into `plots/` under the output directory:
 
 - `plots/trajectories.png`
 - `plots/extinction_hist.png`
+- `plots/risk_over_time.png`
 
 You can also disable plots at runtime with `pva run --no-plots`.
 
@@ -236,13 +245,50 @@ It is distinct from environmental stochasticity (`simulation.env_noise`):
 
 If `true`, the engine samples per-replicate multipliers for the vital rates.
 
-### `uncertainty.sd_survival` (float, default: 0.0)
+### Multiplier distribution specs
 
-Standard deviation of the multiplicative Normal noise applied to survival rates (once per replicate).
+Parameter uncertainty is expressed as **positive multipliers around 1.0**.
+Each multiplier can be configured as a small distribution spec:
 
-### `uncertainty.sd_fertility` (float, default: 0.0)
+- `uncertainty.survival_multiplier` — applied to both female and male survival arrays
+- `uncertainty.fertility_multiplier` — applied to both female and male fertility arrays
+- `uncertainty.carrying_capacity_multiplier` — applied to `model.population.carrying_capacity` (if set)
 
-Standard deviation of the multiplicative Normal noise applied to fertility rates (once per replicate).
+Each multiplier is sampled **once per replicate** (from a dedicated RNG stream derived from the replicate seed)
+and then held fixed across time steps.
+
+Supported distributions (`dist`):
+
+- `fixed`: return `value` (default: 1.0)
+- `normal`: Normal(mean=1.0, sd=`sd`), truncated at `>= 0` to avoid sign flips
+- `lognormal`: LogNormal with mean forced to 1.0 using `sigma`
+- `uniform`: Uniform(`low`, `high`)
+
+Distribution fields:
+
+- `dist` (str): `fixed|normal|lognormal|uniform`
+- `value` (float): for `fixed` only
+- `sd` (float): for `normal` only
+- `sigma` (float): for `lognormal` only
+- `low`, `high` (float): for `uniform` only
+
+Example (v2):
+
+```yaml
+uncertainty:
+  enabled: true
+  survival_multiplier: {dist: normal, sd: 0.10}
+  fertility_multiplier: {dist: normal, sd: 0.20}
+  carrying_capacity_multiplier: {dist: lognormal, sigma: 0.10}
+```
+
+Notes / constraints:
+
+- Survival probabilities are clipped to `[0.0, 1.0]` after applying the multiplier.
+- Fertility rates are clipped to `>= 0.0` after applying the multiplier.
+- Carrying capacity is scaled as `round(K * multiplier)` and clamped to `>= 1`.
+- If `model.population.carrying_capacity` is `null`, then `carrying_capacity_multiplier`
+  must be the identity (`{dist: fixed, value: 1.0}`), otherwise the config is rejected.
 
 ## Standard run output artefacts (produced by `pva run`)
 
@@ -258,6 +304,7 @@ If plots are enabled, it also contains:
 
 - `plots/trajectories.png`
 - `plots/extinction_hist.png`
+- `plots/risk_over_time.png`
 
 ### `risk_by_generation.csv`
 
@@ -276,6 +323,24 @@ One row per generation with decision-ready summaries:
 - `compare_metadata.json`
 - `plots/risk_over_time.png` (when plotting is enabled)
 
+Seeding note (fair comparisons by default):
+
+- By default, `pva compare` uses **common random numbers** (a shared base seed) to reduce Monte Carlo noise in
+  scenario differences.
+- To opt out and use each scenario’s own seed, pass `--independent-seeds`.
+
+### `compare_metadata.json`
+
+`compare_metadata.json` records reproducibility details for the comparison run:
+
+- `seed_strategy`: one of:
+  - `cli_override` (user provided `--seed`)
+  - `config_seed_common` (all configs share the same `simulation.seed`)
+  - `derived_common_seed` (deterministic seed derived from the configs)
+  - `independent` (user requested independent seeds)
+- `common_base_seed`: the shared base seed when using common random numbers, otherwise `null`
+- `scenarios`: list of per-scenario summary rows (also written to `comparison_summary.json`)
+
 ## Sweep report (produced by `pva sweep`)
 
 `pva sweep` creates a single output folder containing:
@@ -284,6 +349,47 @@ One row per generation with decision-ready summaries:
 - `sweep_summary.csv` and `sweep_summary.json`
 - `sweep_metadata.json`
 - `plots/quasi_extinction_probability_vs_param.png` (when plotting is enabled and values are numeric)
+
+### Sweep parameter path notation (`--param`)
+
+`pva sweep` targets a single config field using a **dot-path**:
+
+- dot-separated mapping keys (e.g., `simulation.q_threshold`)
+- list indexes using square brackets (e.g., `model.vital_rates.female_survival[0]`)
+
+Rules:
+
+- The path must refer to an existing field in the config.
+- Indexes must be in range for the target list.
+
+Examples:
+
+```bash
+# Sweep the carrying capacity K
+pva sweep example_params.yaml --param model.population.carrying_capacity --values 100 200 300 400 500 --out sweep_K/
+
+# Sweep a vital-rate entry (juvenile female survival)
+pva sweep example_params.yaml --param model.vital_rates.female_survival[0] --values 0.6 0.7 0.8 --out sweep_surv/
+```
+
+### Sweep values (`--values`)
+
+`--values` accepts one or more **YAML scalars**, so you can pass integers, floats, booleans, or `null`:
+
+```bash
+pva sweep example_params.yaml --param simulation.q_threshold --values 0 10 20 50 --out sweep_q/
+```
+
+For **integer** parameters, you can also use an inclusive integer range shorthand:
+
+- `start:stop` (step defaults to `+1` or `-1` depending on direction)
+- `start:stop:step`
+
+Example:
+
+```bash
+pva sweep example_params.yaml --param model.population.carrying_capacity --values 100:500:100 --out sweep_K/
+```
 
 ## Legacy config schema (supported)
 
@@ -318,3 +424,77 @@ Mapping to the new schema:
 
 The legacy key `plot_dir` is accepted only to preserve old configs; plots are now
 controlled by `outputs.make_plots` and `pva run --no-plots`.
+
+## Results reader (produced by `pva report`)
+
+`pva report` regenerates plots from an existing run output folder without rerunning simulations.
+
+CLI:
+
+```bash
+pva report <run_dir>
+pva report <run_dir> --out <report_dir>
+```
+
+Behavior:
+
+- Without `--out`, plots are (re)written into `<run_dir>/plots/`.
+- With `--out`, a self-contained report folder is created that copies the core run artefacts and writes a fresh `plots/`
+  directory (useful for sharing plots/tables without rerunning).
+
+The report plot set matches the standard run plots:
+
+- `plots/trajectories.png`
+- `plots/extinction_hist.png`
+- `plots/risk_over_time.png`
+
+## Global sensitivity analysis report (produced by `pva gsa`)
+
+`pva gsa` runs a global sensitivity analysis using:
+
+- Latin hypercube sampling (LHS) over parameter ranges, and
+- PRCC (partial rank correlation coefficients) as the sensitivity index.
+
+CLI:
+
+```bash
+pva gsa example_params.yaml --spec gsa_spec.yaml --out gsa_report/
+```
+
+### GSA spec file (`--spec`)
+
+`--spec` is a small YAML file describing the sampling plan:
+
+```yaml
+method: prcc
+samples: 50
+metric: quasi_extinction_probability
+parameters:
+  - path: model.population.carrying_capacity
+    dist: uniform
+    low: 100
+    high: 500
+    dtype: int
+  - path: model.vital_rates.env_sd_survival
+    dist: uniform
+    low: 0.0
+    high: 0.10
+    dtype: float
+```
+
+Notes:
+
+- `parameters[].path` uses the same dot-path notation as `pva sweep --param` (including list indexes like `[0]`).
+- Supported `dist` values:
+  - `uniform` (float or int)
+  - `loguniform` (requires `low > 0`)
+- PRCC requires `samples > (#parameters + 2)`.
+
+### GSA outputs
+
+The output folder contains:
+
+- `gsa_samples.csv`: one row per sampled parameter set, including the evaluated metric
+- `gsa_indices.csv`: one row per parameter with PRCC and |PRCC|
+- `gsa_metadata.json`: sampling method, seed strategy, base seed, and parameter definitions
+- `plots/prcc_bar.png`: a quick-look bar chart of PRCC values (when plots are enabled)

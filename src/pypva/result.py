@@ -34,6 +34,29 @@ class RunMetadata:
             "pandas_version": self.pandas_version,
         }
 
+    @staticmethod
+    def from_dict(payload: dict[str, Any]) -> RunMetadata:
+        def _req(key: str) -> Any:
+            if key not in payload:
+                raise ValueError(f"run_metadata.json is missing required key: {key}")
+            return payload[key]
+
+        seeds_raw = _req("replicate_seeds")
+        if not isinstance(seeds_raw, list):
+            raise ValueError("run_metadata.json: replicate_seeds must be a list")
+
+        return RunMetadata(
+            schema_version=int(_req("schema_version")),
+            package_version=str(_req("package_version")),
+            config_hash=str(_req("config_hash")),
+            base_seed=int(_req("base_seed")),
+            replicate_seeds=[int(x) for x in seeds_raw],
+            python_version=str(_req("python_version")),
+            platform=str(_req("platform")),
+            numpy_version=str(_req("numpy_version")),
+            pandas_version=str(_req("pandas_version")),
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class PVAResult:
@@ -45,13 +68,14 @@ class PVAResult:
     @staticmethod
     def build_metadata(
         *,
+        schema_version: int,
         package_version: str,
         config_hash: str,
         base_seed: int,
         replicate_seeds: list[int],
     ) -> RunMetadata:
         return RunMetadata(
-            schema_version=1,
+            schema_version=int(schema_version),
             package_version=package_version,
             config_hash=config_hash,
             base_seed=base_seed,

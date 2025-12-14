@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from .metrics import risk_by_generation_from_result
 from .result import PVAResult
 
 
@@ -56,6 +57,26 @@ class Reporter:
         else:
             ax.text(0.5, 0.5, f"No {event_name}s observed.", ha="center", va="center")
             ax.axis("off")
+        fig.tight_layout()
+        fig.savefig(str(output_path))
+        plt.close(fig)
+
+    def plot_risk_over_time(self, output_path: str | Path) -> None:
+        import matplotlib.pyplot as plt
+
+        risk = risk_by_generation_from_result(self.result)
+        q_threshold = int(self.result.summary.get("q_threshold", 0))
+        event_name = "extinction" if q_threshold == 0 else "quasi-extinction"
+
+        fig, ax = plt.subplots(figsize=(7, 4))
+        ax.plot(
+            risk["generation"],
+            risk["fraction_at_or_below_threshold"],
+            linewidth=2,
+        )
+        ax.set_xlabel("Generation")
+        ax.set_ylabel("Fraction at/below threshold")
+        ax.set_title(f"{event_name.capitalize()} risk over time")
         fig.tight_layout()
         fig.savefig(str(output_path))
         plt.close(fig)

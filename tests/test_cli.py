@@ -179,6 +179,69 @@ def test_cli_migrate_accepts_legacy_config(tmp_path) -> None:
     assert "model" in migrated_raw
 
 
+def test_cli_migrate_infers_and_migrates_v1_uncertainty(tmp_path) -> None:
+    cfg_path = tmp_path / "config_v1_uncertainty.yaml"
+    cfg = {
+        "simulation": {
+            "time_steps": 1,
+            "replicates": 2,
+            "q_threshold": 0,
+            "demo_noise": False,
+            "env_noise": False,
+            "seed": 123,
+        },
+        "model": {
+            "vital_rates": {
+                "female_survival": [1.0, 1.0],
+                "male_survival": [1.0, 1.0],
+                "female_fertility": [0.0, 0.0],
+                "male_fertility": [0.0, 0.0],
+                "env_sd_survival": 0.0,
+                "env_sd_fertility": 0.0,
+            },
+            "population": {
+                "initial_females": [10, 0],
+                "initial_males": [10, 0],
+                "carrying_capacity": None,
+                "reproduction_age": 1,
+                "male_birth_prop": 0.5,
+            },
+            "catastrophe": {"probability": 0.0, "mortality_rate": 0.0},
+        },
+        "outputs": {"make_plots": False},
+        "uncertainty": {
+            "enabled": True,
+            "sd_survival": 0.10,
+            "sd_fertility": 0.20,
+        },
+    }
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    loaded = load_config(cfg_path)
+    assert loaded.schema_version == CURRENT_SCHEMA_VERSION
+    assert loaded.uncertainty.enabled is True
+    assert loaded.uncertainty.survival_multiplier.dist == "normal"
+    assert loaded.uncertainty.fertility_multiplier.dist == "normal"
+    assert loaded.uncertainty.survival_multiplier.sd == 0.10
+    assert loaded.uncertainty.fertility_multiplier.sd == 0.20
+
+    migrated = tmp_path / "migrated.yaml"
+    cli.main(["migrate", str(cfg_path), "--out", str(migrated)])
+
+    migrated_raw = yaml.safe_load(migrated.read_text(encoding="utf-8"))
+    assert int(migrated_raw["schema_version"]) == CURRENT_SCHEMA_VERSION
+    unc = migrated_raw["uncertainty"]
+    assert "sd_survival" not in unc
+    assert "sd_fertility" not in unc
+    assert unc["survival_multiplier"]["dist"] == "normal"
+    assert unc["fertility_multiplier"]["dist"] == "normal"
+    assert float(unc["survival_multiplier"]["sd"]) == 0.10
+    assert float(unc["fertility_multiplier"]["sd"]) == 0.20
+
+    migrated_loaded = load_config(migrated)
+    assert loaded.config_hash() == migrated_loaded.config_hash()
+
+
 def test_rejects_newer_schema_version(tmp_path) -> None:
     cfg_path = tmp_path / "config.yaml"
     _write_small_config(cfg_path)
@@ -325,9 +388,208 @@ def test_cli_compare_defaults_to_common_seed(tmp_path) -> None:
     assert int(b_meta["base_seed"]) == common
 
 
+def test_cli_compare_independent_seeds_uses_config_seeds(tmp_path) -> None:
+    cfg_a = tmp_path / "a.yaml"
+    cfg_b = tmp_path / "b.yaml"
+    _write_small_config(cfg_a)
+    _write_small_config(cfg_b)
+
+    loaded_a = load_config(cfg_a)
+    loaded_a = dataclasses.replace(
+        loaded_a, simulation=dataclasses.replace(loaded_a.simulation, seed=111)
+    )
+    cfg_a.write_text(loaded_a.normalized_yaml(), encoding="utf-8")
+
+    loaded_b = load_config(cfg_b)
+    loaded_b = dataclasses.replace(
+        loaded_b, simulation=dataclasses.replace(loaded_b.simulation, seed=999)
+    )
+    cfg_b.write_text(loaded_b.normalized_yaml(), encoding="utf-8")
+
+    out_dir = tmp_path / "compare_out"
+    cli.main(
+        [
+            "compare",
+            str(cfg_a),
+            str(cfg_b),
+            "--out",
+            str(out_dir),
+            "--independent-seeds",
+            "--no-plots",
+        ]
+    )
+
+    meta = json.loads((out_dir / "compare_metadata.json").read_text(encoding="utf-8"))
+    assert meta["seed_strategy"] == "independent"
+    assert meta["common_base_seed"] is None
+
+    a_meta = json.loads(
+        (out_dir / "scenarios" / "a" / "run_metadata.json").read_text(encoding="utf-8")
+    )
+    b_meta = json.loads(
+        (out_dir / "scenarios" / "b" / "run_metadata.json").read_text(encoding="utf-8")
+    )
+    assert int(a_meta["base_seed"]) == 111
+    assert int(b_meta["base_seed"]) == 999
+
+
+def test_cli_report_regenerates_plots_from_run_folder(tmp_path) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+
+    run_dir = tmp_path / "run_out"
+    cli.main(["run", str(cfg_path), "--out", str(run_dir), "--no-plots"])
+    assert not (run_dir / "plots").exists()
+
+    cli.main(["report", str(run_dir)])
+    plots_dir = run_dir / "plots"
+    assert (plots_dir / "trajectories.png").exists()
+    assert (plots_dir / "extinction_hist.png").exists()
+    assert (plots_dir / "risk_over_time.png").exists()
+
+
+def test_cli_report_out_is_reproducible(tmp_path) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+
+    run_dir = tmp_path / "run_out"
+    cli.main(["run", str(cfg_path), "--out", str(run_dir), "--no-plots"])
+
+    out_a = tmp_path / "report_a"
+    out_b = tmp_path / "report_b"
+    cli.main(["report", str(run_dir), "--out", str(out_a)])
+    cli.main(["report", str(run_dir), "--out", str(out_b)])
+
+    for filename in [
+        "config.normalized.yaml",
+        "run_metadata.json",
+        "summary.json",
+        "trajectories.csv",
+        "risk_by_generation.csv",
+        "report_metadata.json",
+        "plots/trajectories.png",
+        "plots/extinction_hist.png",
+        "plots/risk_over_time.png",
+    ]:
+        assert (out_a / filename).read_bytes() == (out_b / filename).read_bytes()
+
+
+def test_cli_gsa_creates_report_and_is_reproducible(tmp_path) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    cfg = {
+        "simulation": {
+            "time_steps": 1,
+            "replicates": 1,
+            "q_threshold": 15,
+            "demo_noise": False,
+            "env_noise": False,
+            "seed": 123,
+        },
+        "model": {
+            "vital_rates": {
+                "female_survival": [1.0],
+                "male_survival": [1.0],
+                "female_fertility": [0.0],
+                "male_fertility": [0.0],
+                "env_sd_survival": 0.0,
+                "env_sd_fertility": 0.0,
+            },
+            "population": {
+                "initial_females": [10],
+                "initial_males": [10],
+                "carrying_capacity": None,
+                "density_dependence": "posthoc_cap",
+                "reproduction_age": 0,
+                "male_birth_prop": 0.5,
+            },
+            "catastrophe": {"probability": 0.0, "mortality_rate": 0.0},
+        },
+        "outputs": {"make_plots": False},
+    }
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    spec_path = tmp_path / "gsa_spec.yaml"
+    spec = {
+        "method": "prcc",
+        "samples": 8,
+        "metric": "quasi_extinction_probability",
+        "parameters": [
+            {
+                "path": "model.vital_rates.female_survival[0]",
+                "dist": "uniform",
+                "low": 0.4,
+                "high": 1.0,
+                "dtype": "float",
+            },
+            {
+                "path": "model.vital_rates.male_survival[0]",
+                "dist": "uniform",
+                "low": 0.4,
+                "high": 1.0,
+                "dtype": "float",
+            },
+        ],
+    }
+    spec_path.write_text(yaml.safe_dump(spec, sort_keys=True), encoding="utf-8")
+
+    out_a = tmp_path / "gsa_a"
+    out_b = tmp_path / "gsa_b"
+    cli.main(["gsa", str(cfg_path), "--spec", str(spec_path), "--out", str(out_a), "--no-plots"])
+    cli.main(["gsa", str(cfg_path), "--spec", str(spec_path), "--out", str(out_b), "--no-plots"])
+
+    for filename in ["gsa_samples.csv", "gsa_indices.csv", "gsa_metadata.json"]:
+        assert (out_a / filename).read_bytes() == (out_b / filename).read_bytes()
+
+
 def test_cli_sweep_creates_report(tmp_path) -> None:
     cfg_path = tmp_path / "config.yaml"
     _write_small_config(cfg_path)
+
+    # Keep it tiny; sweep runs multiple simulations.
+    loaded = load_config(cfg_path)
+    loaded = dataclasses.replace(
+        loaded,
+        simulation=dataclasses.replace(
+            loaded.simulation, time_steps=2, replicates=2, demo_noise=False, env_noise=False
+        ),
+    )
+    cfg_path.write_text(loaded.normalized_yaml(), encoding="utf-8")
+
+    out_dir = tmp_path / "sweep_out"
+    cli.main(
+        [
+            "sweep",
+            str(cfg_path),
+            "--out",
+            str(out_dir),
+            "--param",
+            "simulation.q_threshold",
+            "--values",
+            "0:4",
+            "--no-plots",
+        ]
+    )
+
+    assert (out_dir / "sweep_summary.csv").exists()
+    assert (out_dir / "sweep_summary.json").exists()
+    assert (out_dir / "sweep_metadata.json").exists()
+    assert (out_dir / "points").exists()
+    assert (out_dir / "points" / "0" / "summary.json").exists()
+    assert (out_dir / "points" / "4" / "summary.json").exists()
+
+
+def test_cli_sweep_plot_created_for_numeric_values(tmp_path) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+
+    loaded = load_config(cfg_path)
+    loaded = dataclasses.replace(
+        loaded,
+        simulation=dataclasses.replace(
+            loaded.simulation, time_steps=1, replicates=2, demo_noise=False, env_noise=False
+        ),
+    )
+    cfg_path.write_text(loaded.normalized_yaml(), encoding="utf-8")
 
     out_dir = tmp_path / "sweep_out"
     cli.main(
@@ -340,15 +602,63 @@ def test_cli_sweep_creates_report(tmp_path) -> None:
             "simulation.q_threshold",
             "--values",
             "0",
-            "25",
+            "1",
+        ]
+    )
+
+    assert (out_dir / "plots" / "quasi_extinction_probability_vs_param.png").exists()
+
+
+def test_cli_sweep_reproducible_outputs(tmp_path) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+
+    loaded = load_config(cfg_path)
+    loaded = dataclasses.replace(
+        loaded,
+        simulation=dataclasses.replace(
+            loaded.simulation, time_steps=2, replicates=2, demo_noise=False, env_noise=False
+        ),
+    )
+    cfg_path.write_text(loaded.normalized_yaml(), encoding="utf-8")
+
+    out_a = tmp_path / "out_a"
+    out_b = tmp_path / "out_b"
+
+    cli.main(
+        [
+            "sweep",
+            str(cfg_path),
+            "--out",
+            str(out_a),
+            "--param",
+            "simulation.q_threshold",
+            "--values",
+            "0:4",
+            "--no-plots",
+        ]
+    )
+    cli.main(
+        [
+            "sweep",
+            str(cfg_path),
+            "--out",
+            str(out_b),
+            "--param",
+            "simulation.q_threshold",
+            "--values",
+            "0:4",
             "--no-plots",
         ]
     )
 
-    assert (out_dir / "sweep_summary.csv").exists()
-    assert (out_dir / "sweep_summary.json").exists()
-    assert (out_dir / "sweep_metadata.json").exists()
-    assert (out_dir / "points").exists()
+    for filename in ["sweep_summary.csv", "sweep_summary.json", "sweep_metadata.json"]:
+        assert (out_a / filename).read_bytes() == (out_b / filename).read_bytes()
+
+    # Spot-check one per-point artefact for byte-identical reproducibility.
+    assert (out_a / "points" / "2" / "summary.json").read_bytes() == (
+        out_b / "points" / "2" / "summary.json"
+    ).read_bytes()
 
 
 def test_parameter_uncertainty_varies_between_replicates_but_is_reproducible(tmp_path) -> None:
@@ -384,7 +694,12 @@ def test_parameter_uncertainty_varies_between_replicates_but_is_reproducible(tmp
             "catastrophe": {"probability": 0.0, "mortality_rate": 0.0},
         },
         "outputs": {"make_plots": False},
-        "uncertainty": {"enabled": True, "sd_survival": 0.0, "sd_fertility": 0.5},
+        "uncertainty": {
+            "enabled": True,
+            "survival_multiplier": {"dist": "fixed", "value": 1.0},
+            "fertility_multiplier": {"dist": "normal", "sd": 0.5},
+            "carrying_capacity_multiplier": {"dist": "fixed", "value": 1.0},
+        },
     }
     cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
 
@@ -396,6 +711,14 @@ def test_parameter_uncertainty_varies_between_replicates_but_is_reproducible(tmp
 
     # Reproducibility: identical outputs for same config+seed.
     assert (out_a / "trajectories.csv").read_bytes() == (out_b / "trajectories.csv").read_bytes()
+
+    summary = json.loads((out_a / "summary.json").read_text(encoding="utf-8"))
+    assert summary["parameter_uncertainty_enabled"] is True
+    assert summary["demo_noise_enabled"] is False
+    assert summary["env_noise_enabled"] is False
+    assert summary["parameter_uncertainty"]["enabled"] is True
+    assert summary["parameter_uncertainty"]["fertility_multiplier"]["dist"] == "normal"
+    assert float(summary["parameter_uncertainty"]["fertility_multiplier"]["stats"]["sd"]) > 0.0
 
     # Parameter uncertainty: trajectories should differ between replicates
     # even with demo/env noise off.

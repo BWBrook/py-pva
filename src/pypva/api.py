@@ -30,6 +30,7 @@ def run(config: PVAConfig, *, seed: int | None = None) -> PVAResult:
 
     sim = run_simulation(cfg)
     metadata = PVAResult.build_metadata(
+        schema_version=cfg.schema_version,
         package_version=__version__,
         config_hash=cfg_hash,
         base_seed=base_seed,

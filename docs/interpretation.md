@@ -99,12 +99,66 @@ py-pva supports two distinct sources of variability:
 
 These are not interchangeable and should be interpreted differently in decision contexts.
 
+### How to configure parameter uncertainty (schema v2)
+
+Parameter uncertainty is expressed as **positive multipliers around 1.0** that are sampled once per replicate:
+
+- `uncertainty.survival_multiplier` (applied to female+male survival arrays)
+- `uncertainty.fertility_multiplier` (applied to female+male fertility arrays)
+- `uncertainty.carrying_capacity_multiplier` (applied to `K` if `model.population.carrying_capacity` is set)
+
+Example:
+
+```yaml
+uncertainty:
+  enabled: true
+  survival_multiplier: {dist: normal, sd: 0.10}
+  fertility_multiplier: {dist: normal, sd: 0.20}
+  carrying_capacity_multiplier: {dist: fixed, value: 1.0}
+```
+
+This is a “separate axis” of variability from process noise:
+
+- environmental noise is applied per time step (when enabled),
+- parameter uncertainty is applied once per replicate and held constant.
+
+### How uncertainty appears in outputs
+
+When parameter uncertainty is enabled, `summary.json` includes:
+
+- `parameter_uncertainty_enabled`: convenience boolean
+- `parameter_uncertainty`: a structured object describing the configured distributions and the observed
+  **between-replicate** variation in sampled multipliers (mean/sd/min/max across replicates)
+
+Interpretation tip:
+
+- If `parameter_uncertainty.fertility_multiplier.stats.sd` is large, differences between replicates are driven in part
+  by uncertainty in the mean fertility rates, not only by time-varying environment or demographic randomness.
+
 ## Plots (`plots/`)
 
 If plotting is enabled, you will also see:
 
 - `plots/trajectories.png`: replicate trajectories in grey, mean trajectory in blue.
 - `plots/extinction_hist.png`: a histogram of **time to quasi-extinction** (or extinction when `q_threshold==0`).
+- `plots/risk_over_time.png`: the fraction of replicates at/below the threshold by generation.
+
+## Regenerating plots (`pva report`)
+
+If you have a run folder but plots are missing (or you want to regenerate them), use:
+
+```bash
+pva report <run_dir>
+```
+
+This recreates the standard `plots/` outputs from `trajectories.csv`, `summary.json`, and `risk_by_generation.csv`
+without rerunning simulations.
+
+To write a self-contained report folder elsewhere:
+
+```bash
+pva report <run_dir> --out <report_dir>
+```
 
 ## Scenario comparisons (`pva compare`)
 
@@ -115,6 +169,39 @@ Interpretation tip:
 - By default, `pva compare` uses **common random numbers** (a shared base seed across scenarios) to reduce Monte Carlo
   noise in differences between scenarios. This makes comparisons more stable.
 - You can opt out and use independent seeds with `pva compare --independent-seeds`.
+
+## Parameter sweeps (`pva sweep`)
+
+`pva sweep` varies one parameter over a grid and writes a single report folder.
+
+Key outputs:
+
+- `sweep_summary.csv` / `sweep_summary.json`: one row per sweep point with key risk metrics.
+- `plots/quasi_extinction_probability_vs_param.png`: a quick look at how risk changes across the sweep.
+
+Interpretation tips:
+
+- A sweep is **one-at-a-time** (OAT): it varies one parameter while holding the rest fixed. This is useful for quick
+  sensitivity screening, but it does not replace multi-parameter uncertainty analysis.
+- By default, `pva sweep` uses **common random numbers** (a shared base seed across sweep points) to reduce Monte Carlo
+  noise in differences between points. The chosen seed strategy is recorded in `sweep_metadata.json`.
+- If you want each point to have independent Monte Carlo noise, use `pva sweep --independent-seeds`.
+
+## Global sensitivity analysis (`pva gsa`)
+
+`pva gsa` is intended for “global” sensitivity screening: it varies multiple parameters simultaneously over
+user-specified ranges using **Latin hypercube sampling** and summarizes sensitivity using **PRCC**
+(partial rank correlation coefficients).
+
+Interpretation tips:
+
+- PRCC is most interpretable when the relationship between each parameter and the metric is approximately
+  **monotonic** over the sampled range. Strong non-linear or non-monotonic relationships can yield misleading PRCCs.
+- PRCC values are in `[-1, 1]`:
+  - positive PRCC suggests increasing the parameter tends to increase the risk metric
+  - negative PRCC suggests increasing the parameter tends to decrease the risk metric
+- GSA can be computationally expensive: each sample runs a full simulation (with multiple replicates). Start with
+  small settings (fewer samples and/or replicates) and scale up once the workflow is correct.
 
 ## Reproducibility (`run_metadata.json`)
 
