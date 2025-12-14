@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to **py-pva** will be documented in this file.
+
+This project follows semantic versioning in spirit (pre-1.0 releases may include
+breaking changes as the API stabilizes).
+
+## 0.1.0 — 2025-12-14 (release candidate)
+
+### Added
+
+- Packaged distribution (`pyproject.toml`) with `src/` layout and import package `pypva`.
+- Practitioner CLI `pva` with subcommands:
+  - `pva init` (write a template config)
+  - `pva validate` (validate a config)
+  - `pva run` (run a simulation and write standardized outputs)
+- Standardized run output folder:
+  - `config.normalized.yaml`, `run_metadata.json`, `summary.json`, `trajectories.csv`, `plots/*.png`
+- Deterministic reproducibility controls:
+  - explicit `numpy.random.Generator` usage
+  - per-replicate seed schedule recorded in `run_metadata.json`
+- CI quality gates (format/lint/type/tests/build/docs) via GitHub Actions.
+- MkDocs documentation site, including a config reference and interpretation guide.
+
+### Changed
+
+- Stopping condition and reported metrics are now labeled as **quasi-extinction** (threshold `q_threshold`)
+  to avoid implying biological extinction unless `q_threshold == 0`.
+
+### Fixed
+
+- `pva run --seed ...` now consistently writes the resolved config (including the actual seed used) and
+  avoids config-hash mismatches during export.
+- Carrying capacity enforcement is a strict bound (`total <= K`) even in stochastic mode.
+

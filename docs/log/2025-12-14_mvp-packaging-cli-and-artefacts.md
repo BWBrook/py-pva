@@ -76,8 +76,8 @@ Reproducibility check:
 
 - The trajectories plot shows replicate trajectories with a mean that trends downward over time, and a subset persisting longer; this matches a stochastic decline regime under the chosen vital rates and quasi-extinction threshold.
 - Carrying capacity is respected in the exported data: maximum total observed in `trajectories.csv` is exactly 500 with `carrying_capacity: 500` (strict `<= K` bound enforced, including stochastic thinning).
-- No negative population values appear in exports; extinct runs remain at zero after extinction (verified by scanning `trajectories.csv`).
-- Summary metrics are plausible for the scenario: extinction probability 0.96 over 100 time steps with mean time-to-extinction ~39 (q-threshold 50).
+- No negative population values appear in exports; quasi-extinct runs remain at zero after reaching the threshold (verified by scanning `trajectories.csv`).
+- Summary metrics are plausible for the scenario: quasi-extinction probability 0.96 over 100 time steps with mean time-to-quasi-extinction ~39 (q-threshold 50).
 
 ## Next steps
 

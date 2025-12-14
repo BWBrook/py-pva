@@ -33,8 +33,10 @@ def write_run_outputs(
     cfg_hash = config.config_hash()
     if cfg_hash != result.metadata.config_hash:
         raise ValueError(
-            "Config hash mismatch: ensure you write outputs using the same resolved config "
-            "that produced the result."
+            "Config hash mismatch between the provided config and the result metadata. "
+            "This usually means the config used to generate the result differs from the "
+            "config you are exporting. Re-run with the intended config, or export using "
+            "the normalized config that matches the result."
         )
 
     (out_dir / "config.normalized.yaml").write_text(config.normalized_yaml(), encoding="utf-8")

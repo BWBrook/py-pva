@@ -80,7 +80,7 @@ Config must:
 A `Result` object should include:
 
 * trajectories (prefer a stable internal representation; export to CSV/Parquet as needed)
-* extinction time per replicate (or `inf` if not extinct)
+* quasi-extinction time per replicate (or `inf` if not quasi-extinct)
 * computed summary statistics
 * metadata:
 

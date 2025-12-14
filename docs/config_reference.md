@@ -52,7 +52,7 @@ Number of replicate simulations to run.
 
 ### `simulation.q_threshold` (int, default: 50)
 
-Quasi-extinction threshold. A replicate is considered “extinct” once:
+Quasi-extinction threshold. A replicate is considered **quasi-extinct** once:
 
 - `female + male <= q_threshold`
 
@@ -209,4 +209,3 @@ Mapping to the new schema:
 
 The legacy key `plot_dir` is accepted only to preserve old configs; plots are now
 controlled by `outputs.make_plots` and `pva run --no-plots`.
-

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import sys
 from pathlib import Path
 
@@ -74,14 +75,23 @@ def main(argv: list[str] | None = None) -> None:
             print(str(exc), file=sys.stderr)
             raise SystemExit(2) from exc
 
-        result = run(cfg, seed=args.seed)
-        out_dir = write_outputs(
-            cfg,
-            result,
-            args.out,
-            overwrite=args.overwrite,
-            make_plots=(not args.no_plots),
-        )
+        if args.no_plots:
+            cfg = dataclasses.replace(
+                cfg, outputs=dataclasses.replace(cfg.outputs, make_plots=False)
+            )
+
+        try:
+            result = run(cfg, seed=args.seed)
+            out_dir = write_outputs(
+                cfg,
+                result,
+                args.out,
+                overwrite=args.overwrite,
+                make_plots=None,
+            )
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(3) from None
 
         reporter = Reporter(result)
         print(reporter.summary_table().to_string(index=False))

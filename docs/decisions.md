@@ -64,6 +64,33 @@ Add a new entry whenever you make a choice that meaningfully constrains future w
 
 **Rationale:** Prevents occasional overshoot due to independent binomial thinning across buckets; makes the model behavior easier to reason about and test (invariants), while keeping the qualitative “proportional scaling” behavior.
 
+## 2025-12-14 — Quasi-extinction terminology (user-facing)
+
+**Decision:** Treat the stopping threshold (`female + male <= q_threshold`) as **quasi-extinction** in user-facing outputs and docs.
+
+* Exported `summary.json` uses keys like `quasi_extinction_probability`.
+* Plot labels/titles refer to quasi-extinction unless `q_threshold == 0` (literal extinction).
+
+**Rationale:** Avoids misinterpretation by practitioners; quasi-extinction thresholds are decision-relevant and common in PVAs, but must not be presented as biological extinction unless `q_threshold == 0`.
+
+## 2025-12-14 — Seed override is a resolved-config change
+
+**Decision:** `pva run --seed X` is treated as producing a single resolved config (including seed), and that resolved config is:
+
+* written to `config.normalized.yaml`, and
+* used for the config hash match during export.
+
+**Rationale:** Prevents confusing export failures when users override a seed at runtime; ensures the output folder faithfully records the configuration that actually produced the results.
+
+## 2025-12-14 — CLI error handling and exit codes
+
+**Decision:** The CLI prints short, actionable error messages for common runtime/IO failures (no stack traces) and uses stable non-zero exit codes:
+
+* `2`: config/validation errors
+* `3`: runtime/export/IO errors (e.g., output dir not empty without `--overwrite`)
+
+**Rationale:** The CLI is practitioner-facing; failures should be interpretable and fixable without Python traceback literacy.
+
 ## Open decisions (to resolve later)
 
 * Config schema versioning strategy (how to migrate configs across versions)

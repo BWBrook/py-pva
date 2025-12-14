@@ -44,15 +44,17 @@ class Reporter:
     def plot_extinction_hist(self, output_path: str | Path) -> None:
         import matplotlib.pyplot as plt
 
-        times = [t for t in self.result.extinction_times if t < float("inf")]
+        times = [t for t in self.result.quasi_extinction_times if t < float("inf")]
+        q_threshold = int(self.result.summary.get("q_threshold", 0))
+        event_name = "extinction" if q_threshold == 0 else "quasi-extinction"
         fig, ax = plt.subplots(figsize=(6, 4))
         if times:
             ax.hist(times, bins=20, color="salmon", edgecolor="black")
-            ax.set_xlabel("Time to extinction")
+            ax.set_xlabel(f"Time to {event_name}")
             ax.set_ylabel("Frequency")
-            ax.set_title("Distribution of time to extinction")
+            ax.set_title(f"Distribution of time to {event_name}")
         else:
-            ax.text(0.5, 0.5, "No extinctions observed.", ha="center", va="center")
+            ax.text(0.5, 0.5, f"No {event_name}s observed.", ha="center", va="center")
             ax.axis("off")
         fig.tight_layout()
         fig.savefig(str(output_path))

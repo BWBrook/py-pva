@@ -6,6 +6,7 @@ from pathlib import Path
 import yaml
 
 from pypva import cli
+from pypva.config import load_config
 
 
 def _write_small_config(path: Path) -> None:
@@ -91,3 +92,36 @@ def test_reproducible_outputs(tmp_path) -> None:
         "trajectories.csv",
     ]:
         assert (out_a / filename).read_bytes() == (out_b / filename).read_bytes()
+
+
+def test_seed_override_is_reflected_in_exported_config(tmp_path) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+
+    out_dir = tmp_path / "out"
+    cli.main(["run", str(cfg_path), "--out", str(out_dir), "--no-plots", "--seed", "999"])
+
+    meta = json.loads((out_dir / "run_metadata.json").read_text(encoding="utf-8"))
+    assert meta["base_seed"] == 999
+
+    normalized_cfg = load_config(out_dir / "config.normalized.yaml")
+    assert normalized_cfg.simulation.seed == 999
+    assert normalized_cfg.config_hash() == meta["config_hash"]
+
+
+def test_cli_requires_overwrite_for_non_empty_output_dir(tmp_path, capsys) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+
+    out_dir = tmp_path / "out"
+    cli.main(["run", str(cfg_path), "--out", str(out_dir), "--no-plots"])
+    capsys.readouterr()
+
+    try:
+        cli.main(["run", str(cfg_path), "--out", str(out_dir), "--no-plots"])
+        raise AssertionError("Expected SystemExit")
+    except SystemExit as exc:
+        assert exc.code == 3
+
+    captured = capsys.readouterr()
+    assert "use --overwrite" in captured.err

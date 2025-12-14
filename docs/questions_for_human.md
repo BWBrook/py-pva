@@ -10,11 +10,11 @@ These are non-blocking questions that would improve alignment. Defaults have bee
 
 3. **Required MVP outputs**: For practitioners, which outputs are most important in v0.1.0?
 
-   * extinction probability
+   * quasi-extinction probability
    * median time to quasi-extinction
    * probability of falling below threshold by year T
    * trajectories summary (mean/quantiles)
-     Default assumed: extinction probability + mean/median time + trajectories export.
+     Default assumed: quasi-extinction probability + mean/median time + trajectories export.
 
 4. **Default density dependence**: Is proportional scaling to carrying capacity acceptable as the MVP density feedback, or do you want a different default (e.g., reduced reproduction vs survival)?
    Default assumed: keep proportional scaling for MVP; add alternatives in Beta.

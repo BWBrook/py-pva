@@ -37,7 +37,7 @@ def run(config: PVAConfig, *, seed: int | None = None) -> PVAResult:
     )
     return PVAResult(
         trajectories=sim.trajectories,
-        extinction_times=sim.extinction_times,
+        quasi_extinction_times=sim.quasi_extinction_times,
         summary=sim.summary_dict(),
         metadata=metadata,
     )
@@ -52,11 +52,9 @@ def write_outputs(
     make_plots: bool | None = None,
 ) -> Path:
     """Write standardized artefacts for a run into `out_dir`."""
-    cfg = config
-    if cfg.simulation.seed is None:
-        cfg = dataclasses.replace(
-            cfg, simulation=dataclasses.replace(cfg.simulation, seed=result.metadata.base_seed)
-        )
+    cfg = dataclasses.replace(
+        config, simulation=dataclasses.replace(config.simulation, seed=result.metadata.base_seed)
+    )
     cfg.validate()
 
     plots = cfg.outputs.make_plots if make_plots is None else make_plots

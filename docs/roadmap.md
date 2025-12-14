@@ -56,60 +56,60 @@ These are the concrete tasks to complete MVP, written so they can be checked off
 
 **Packaging / installability**
 
-- [ ] Add `pyproject.toml` (PEP 517 build) with:
-  - [ ] distribution name `py-pva`
-  - [ ] import package `pypva` under `src/`
-  - [ ] console script entrypoint `pva`
-- [ ] Move current modules from `src/*.py` to `src/pypva/` and update imports/tests.
-- [ ] Add versioning strategy (initial: fixed version in `pypva/__init__.py` + pyproject) and document any policy in `docs/decisions.md`.
+- [x] Add `pyproject.toml` (PEP 517 build) with:
+  - [x] distribution name `py-pva`
+  - [x] import package `pypva` under `src/`
+  - [x] console script entrypoint `pva`
+- [x] Move current modules from `src/*.py` to `src/pypva/` and update imports/tests.
+- [x] Add versioning strategy (initial: fixed version in `pypva/__init__.py` + pyproject) and document any policy in `docs/decisions.md`.
 
 **Config**
 
-- [ ] Implement a validated config object (dataclasses) with YAML IO:
-  - [ ] `pva init` writes a template config
-  - [ ] `pva validate` validates config and exits non-zero on error
-  - [ ] `pva run` loads config, runs simulation, writes outputs
-- [ ] Keep `example_params.yaml` as the canonical example config (may evolve schema; CLI must support it).
+- [x] Implement a validated config object (dataclasses) with YAML IO:
+  - [x] `pva init` writes a template config
+  - [x] `pva validate` validates config and exits non-zero on error
+  - [x] `pva run` loads config, runs simulation, writes outputs
+- [x] Keep `example_params.yaml` as the canonical example config (may evolve schema; CLI must support it).
 
 **Reproducibility**
 
-- [ ] Replace global `np.random.*` usage with explicit `numpy.random.Generator` threading.
-- [ ] Implement a stable per-replicate seed schedule (derived from a single run seed).
-- [ ] Stamp run metadata in outputs:
-  - [ ] package version
-  - [ ] config hash (normalized serialization)
-  - [ ] seed schedule
-  - [ ] python + platform version
+- [x] Replace global `np.random.*` usage with explicit `numpy.random.Generator` threading.
+- [x] Implement a stable per-replicate seed schedule (derived from a single run seed).
+- [x] Stamp run metadata in outputs:
+  - [x] package version
+  - [x] config hash (normalized serialization)
+  - [x] seed schedule
+  - [x] python + platform version
 
 **Outputs (standard folder layout)**
 
-- [ ] `pva run` produces an output directory containing:
-  - [ ] `config.normalized.yaml`
-  - [ ] `run_metadata.json`
-  - [ ] `summary.json`
-  - [ ] `trajectories.csv`
-  - [ ] `plots/trajectories.png`
-  - [ ] `plots/extinction_hist.png`
+- [x] `pva run` produces an output directory containing:
+  - [x] `config.normalized.yaml`
+  - [x] `run_metadata.json`
+  - [x] `summary.json`
+  - [x] `trajectories.csv`
+  - [x] `plots/trajectories.png`
+  - [x] `plots/extinction_hist.png`
 
 **Tests**
 
-- [ ] Preserve/port existing deterministic limiting-case tests under the new package layout.
-- [ ] Add invariants tests:
-  - [ ] non-negativity (no negative counts)
-  - [ ] no NaNs/Infs in exported numeric outputs
-- [ ] Add a reproducibility test: same config+seed → identical outputs.
-- [ ] Add CLI smoke/integration tests covering `init`, `validate`, `run` and verifying output artefacts exist.
+- [x] Preserve/port existing deterministic limiting-case tests under the new package layout.
+- [x] Add invariants tests:
+  - [x] non-negativity (no negative counts)
+  - [x] no NaNs/Infs in exported numeric outputs
+- [x] Add a reproducibility test: same config+seed → identical outputs.
+- [x] Add CLI smoke/integration tests covering `init`, `validate`, `run` and verifying output artefacts exist.
 
 **Quality gates / CI**
 
-- [ ] Wire ruff format + lint, mypy, pytest locally and in CI (Python 3.12).
-- [ ] Add package build step in CI (wheel + sdist).
-- [ ] Add docs build step in CI (MkDocs).
+- [x] Wire ruff format + lint, mypy, pytest locally and in CI (Python 3.12).
+- [x] Add package build step in CI (wheel + sdist).
+- [x] Add docs build step in CI (MkDocs).
 
 **Docs**
 
-- [ ] Add MkDocs site config (`mkdocs.yml`) using existing docs markdown as pages.
-- [ ] Update README quickstart to use installed CLI (`pva ...`) rather than `python main.py`.
+- [x] Add MkDocs site config (`mkdocs.yml`) using existing docs markdown as pages.
+- [x] Update README quickstart to use installed CLI (`pva ...`) rather than `python main.py`.
 
 ### Success criteria
 
@@ -117,6 +117,15 @@ These are the concrete tasks to complete MVP, written so they can be checked off
 * CLI supports init/validate/run.
 * CI green on Python 3.12.
 * One canonical example run is documented and produces expected artefacts.
+
+### Release hardening (before tagging/publishing 0.1.0)
+
+These items are required before calling `0.1.0` “release quality” (beyond “internal MVP complete”):
+
+- [x] Fix `pva run --seed` so the resolved config (with actual seed) is exported and hash-consistent.
+- [x] Use **quasi-extinction** terminology in user-facing outputs (summary keys, CLI output, plot labels, docs).
+- [x] Harden CLI error handling (non-empty output dir, export failures) with short actionable messages and stable exit codes.
+- [x] Add `CHANGELOG.md` and a practitioner “Interpretation guide” page; ensure both are in the docs site.
 
 ### Stop conditions (done means)
 

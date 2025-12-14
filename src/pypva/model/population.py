@@ -21,7 +21,7 @@ class Population:
     def total_population(self) -> int:
         return int(self.female.sum() + self.male.sum())
 
-    def is_extinct(self, q_threshold: int) -> bool:
+    def is_quasi_extinct(self, q_threshold: int) -> bool:
         return self.total_population() <= q_threshold
 
     def advance_generation(

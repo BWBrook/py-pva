@@ -12,4 +12,4 @@
 
 ## Next
 
-- Expand practitioner docs with an “interpretation guide” for `summary.json` outputs (extinction probability, time-to-extinction, quasi-extinction).
+- Expand practitioner docs with an “interpretation guide” for `summary.json` outputs (quasi-extinction probability, time-to-quasi-extinction, choosing `q_threshold`).

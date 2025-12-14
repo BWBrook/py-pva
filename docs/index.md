@@ -26,6 +26,7 @@ The output directory contains:
 ## Where to go next
 
 - `docs/config_reference.md` — YAML config fields and validation rules
+- `docs/interpretation.md` — how to interpret outputs (quasi-extinction)
 - `docs/roadmap.md` — what is in-scope for the current milestone
 - `docs/architecture.md` — how the package is structured
 - `docs/workflow.md` — required verification (tests + artefact inspection)

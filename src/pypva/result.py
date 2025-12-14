@@ -38,7 +38,7 @@ class RunMetadata:
 @dataclass(frozen=True, slots=True)
 class PVAResult:
     trajectories: list[pd.DataFrame]
-    extinction_times: list[float]
+    quasi_extinction_times: list[float]
     summary: dict[str, Any]
     metadata: RunMetadata
 

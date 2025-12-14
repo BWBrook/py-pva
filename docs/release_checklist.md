@@ -30,7 +30,7 @@ This checklist defines what must be true before tagging a release (e.g., `v0.1.0
 * README quickstart is accurate and tested
 * Docs site builds successfully
 * Config reference is complete for all supported fields
-* Interpretation guidance exists for key outputs (extinction probability, quasi-extinction threshold, time-to-extinction)
+* Interpretation guidance exists for key outputs (quasi-extinction probability, quasi-extinction threshold, time-to-quasi-extinction)
 
 ## 5. Versioning + changelog
 

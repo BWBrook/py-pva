@@ -1,3 +1,7 @@
+> **Historical snapshot (2025-12-14):** This document describes the inherited repository state during initial reconnaissance.
+> The project has since been refactored into a packaged library + `pva` CLI with reproducible outputs.
+> For the current implementation status, see `docs/log/2025-12-14_mvp-packaging-cli-and-artefacts.md` and `docs/roadmap.md`.
+
 ## A) Repo reconnaissance summary
 
 ### What’s in the repo (current inherited state)

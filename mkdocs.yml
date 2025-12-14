@@ -8,6 +8,7 @@ site_dir: site
 nav:
   - Home: index.md
   - Config Reference: config_reference.md
+  - Interpretation: interpretation.md
   - Product Brief: product_brief.md
   - Architecture: architecture.md
   - Workflow: workflow.md
@@ -21,6 +22,8 @@ nav:
       - 2025-12-14 — Inherited Repo State: log/2025-12-14_inherited-repo-state.md
       - 2025-12-14 — Tests and Gap Audit: log/2025-12-14_tests-and-gap-audit.md
       - 2025-12-14 — MVP Packaging + CLI + Artefacts: log/2025-12-14_mvp-packaging-cli-and-artefacts.md
+      - 2025-12-14 — PI Round 1 Release Hardening: log/2025-12-14_pi-round1-release-hardening.md
+      - 2025-12-14 — PI Round 1 Artefact Refresh: log/2025-12-14_pi-round1-artefact-refresh.md
       - Index: log/README.md
 
 theme:

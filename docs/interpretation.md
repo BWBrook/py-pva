@@ -1,0 +1,101 @@
+# Interpretation guide (MVP)
+
+This page is written for practitioners and students. It explains what the outputs mean
+and how to interpret them responsibly.
+
+## Important terminology: quasi-extinction vs extinction
+
+py-pva stops a replicate early when:
+
+> `female + male <= q_threshold`
+
+This is a **quasi-extinction threshold**, not necessarily biological extinction.
+
+- If `q_threshold > 0`, the model is reporting **quasi-extinction** events.
+- If `q_threshold == 0`, quasi-extinction is equivalent to **extinction** (no individuals remain).
+
+## What the summary metrics mean (`summary.json`)
+
+The output directory always contains a `summary.json` with key metrics.
+
+### `quasi_extinction_probability`
+
+The fraction of replicates that reached quasi-extinction within the simulated time window.
+
+- Example: `0.25` means 25% of replicates crossed the threshold at or before the final time step.
+
+### `quasi_extinct`
+
+The number of replicates that reached quasi-extinction.
+
+### `mean_time_to_quasi_extinction` and `median_time_to_quasi_extinction`
+
+These summarize the distribution of **times-to-quasi-extinction** across replicates.
+
+Important caveat:
+
+- These statistics are computed **only for replicates that did reach quasi-extinction**.
+- If no replicates reached quasi-extinction, these values are `NaN`.
+
+Interpretation tip:
+
+- A high probability with a long median time can still be serious if your management horizon is short.
+- A low probability can still be concerning if quasi-extinction happens very quickly in the few runs that fail.
+
+## Choosing a sensible `q_threshold`
+
+`q_threshold` should represent the population level below which the population is effectively non-viable
+given your study system and decision context.
+
+Common choices:
+
+- `q_threshold = 0`: literal extinction (most conservative definition; may understate risk when Allee effects exist).
+- A small positive value (e.g., 10–50): a practical viability threshold (often more decision-relevant).
+
+Practical approach:
+
+1. Pick a threshold that matches your species/system (e.g., minimum viable females, or total population).
+2. Run sensitivity checks by varying `q_threshold` (e.g., 0, 10, 20, 50) and see how conclusions change.
+
+## Trajectories (`trajectories.csv`)
+
+`trajectories.csv` is a tidy table with columns:
+
+- `replicate`: replicate index (0-based)
+- `generation`: time step index (0..time_steps)
+- `female`, `male`, `total`: population counts
+
+Notes:
+
+- After a replicate reaches quasi-extinction, the remaining time steps are padded with zeros in exports.
+- If you set a carrying capacity `K`, totals are strictly bounded: `total <= K`.
+
+## Plots (`plots/`)
+
+If plotting is enabled, you will also see:
+
+- `plots/trajectories.png`: replicate trajectories in grey, mean trajectory in blue.
+- `plots/extinction_hist.png`: a histogram of **time to quasi-extinction** (or extinction when `q_threshold==0`).
+
+## Reproducibility (`run_metadata.json`)
+
+To reproduce a run exactly, keep:
+
+- the YAML config (or `config.normalized.yaml`)
+- the base seed recorded in `run_metadata.json`
+
+The run metadata includes:
+
+- `package_version`
+- `config_hash`
+- `base_seed` and `replicate_seeds`
+- python/platform/numpy/pandas versions
+
+## Responsible use
+
+py-pva is intended for screening and scenario exploration. It is not a substitute for:
+
+- expert elicitation and validation against field data
+- sensitivity analysis and uncertainty quantification
+- careful review of model assumptions (density dependence, catastrophes, etc.)
+
