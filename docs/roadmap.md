@@ -1,245 +1,555 @@
-# Roadmap
+# Roadmap — Autonomous Work Packages (toward an open-source Vortex/RAMAS-class PVA)
 
-This roadmap is organized into milestones: MVP → Beta → 1.0.
-Each milestone includes scope, success criteria, and explicit stop conditions.
+This roadmap is written to enable **long autonomous agentic cycles**. When the human maintainer says:
 
-## Milestone: MVP (0.1.0) — Installable, reproducible core + CLI
+> “Follow the roadmap.”
 
-**Status:** complete as an internal milestone (0.1.0 release candidate).
+…the engineer agent must pick the **highest-priority unchecked Work Package (WP)** in the **Priority Queue**, implement it **end-to-end** (code + tests + docs + artefacts), and then mark it complete.
 
-### Scope
+This file is intended to be *living*: the agent may reorder priorities only with a recorded rationale in `docs/decisions.md` and a log entry in `docs/log/`.
 
-* Convert the current simulator into a standard Python package with a stable minimal API.
-* Provide a practitioner-friendly CLI for YAML-driven runs.
-* Standardize outputs and embed reproducibility metadata.
-* Establish CI quality gates (lint/type/test/build/docs).
+---
 
-### Key outcomes
+## Operating mode: “Follow the roadmap”
 
-* `pip install .` produces an importable package and `pva` CLI.
-* `pva run config.yaml --out results/` produces a complete output folder.
-* Same config+seed reproduces identical results.
-* Docs cover quickstart + config reference + interpretation basics.
+When instructed to follow the roadmap:
 
-### Work items (outcome-oriented)
+1) Pick the **first unchecked WP** in the **Priority Queue**.
+2) Implement it end-to-end:
+   - design decisions recorded (only if non-trivial)
+   - code + tests
+   - docs updates (config reference + interpretation + any user-facing changes)
+   - artefact review cycle (run outputs, inspect, note interpretation)
+3) Keep CI green at all times.
+4) Mark the WP checkbox as complete and add a short log entry.
+5) Do **not** ask the human questions unless blocked. If blocked, propose a default and record it.
 
-* Packaging + naming:
+If the Priority Queue is empty (all checked), stop and report that the roadmap needs more work promoted.
 
-  * introduce `pyproject.toml`, `src/` layout, and a real package name (`pypva`)
-  * add a console script entrypoint `pva`
-* Config schema and validation:
+---
 
-  * define a validated config object with YAML IO
-  * add `pva init` and `pva validate`
-* Reproducible simulation:
+## Work Package Definition of Done (WP-DoD)
 
-  * switch to explicit RNG handling with stable per-replicate seed schedule
-  * stamp run metadata (version, config hash, seeds, env)
-* Output and reporting:
+A WP is “done” only when:
 
-  * export summary + trajectories to stable files
-  * generate basic plots into `plots/`
-* Quality gates:
+- Acceptance criteria are met and tested.
+- Docs are updated (at minimum):
+  - `docs/config_reference.md` (schema + defaults + examples)
+  - `docs/interpretation.md` (how to interpret outputs/assumptions)
+- Artefact Review Cycle is completed and logged:
+  - build artefacts (wheel/sdist, docs)
+  - at least one canonical run artefact folder under `artefacts/`
+  - sanity inspection notes in `docs/log/`
+- If the WP changes config schema: bump `schema_version`, implement/extend migration, and add migration tests.
+- If the WP changes outputs: document output schema and add regression/sanity tests.
 
-  * ruff + mypy + pytest wired locally and in CI
-  * wheel/sdist build in CI
-  * docs build in CI
-* Documentation:
+---
 
-  * README quickstart aligned with actual CLI
-  * minimal docs site with config reference and interpretation notes
-* Repo hygiene:
+## Strategic capability targets (north-star)
 
-  * remove committed caches; ensure `.gitignore` does not block harness files
+The long-run goal is a credible open-source replacement for mainstream PVA workflows, including:
 
-### Concrete MVP task breakdown (engineer-facing)
+- Single-pop and metapop PVA
+- Age- or stage-structured models (matrix-based), with an optional individual-based backend later
+- Density dependence options, catastrophes, trends, environmental variability (including correlations)
+- Management actions (harvest, supplementation, translocation/reintroduction)
+- Genetics/inbreeding (optional module) and inbreeding depression
+- Sensitivity/uncertainty workflows and decision-ready reporting
+- Offline-first, reproducible results, and transparent assumptions
 
-These are the concrete tasks to complete MVP, written so they can be checked off and verified with artefacts.
+---
 
-**Packaging / installability**
+# Priority Queue (do these in order)
 
-- [x] Add `pyproject.toml` (PEP 517 build) with:
-  - [x] distribution name `py-pva`
-  - [x] import package `pypva` under `src/`
-  - [x] console script entrypoint `pva`
-- [x] Move current modules from `src/*.py` to `src/pypva/` and update imports/tests.
-- [x] Add versioning strategy (initial: fixed version in `pypva/__init__.py` + pyproject) and document any policy in `docs/decisions.md`.
+## Analysis workbench + credibility (0.3.x line)
 
-**Config**
+- [ ] **WP-001**: Parameter sweep workflow (`pva sweep`) with decision-ready sweep report artefacts
+- [ ] **WP-002**: Parameter uncertainty (epistemic) as distributions, cleanly separated from process variability
+- [ ] **WP-003**: Fair comparisons by default (common random numbers) for `pva compare` + compare metadata
+- [ ] **WP-004**: Validation pack v1 (toy matrix equivalence + edge-case sanity battery + documented assumptions)
+- [ ] **WP-005**: “Results reader” workflow (`pva report`) that regenerates plots/reports from an output folder
+- [ ] **WP-006**: Global sensitivity analysis (GSA) workflow (seeded, offline) with a single report folder
 
-- [x] Implement a validated config object (dataclasses) with YAML IO:
-  - [x] `pva init` writes a template config
-  - [x] `pva validate` validates config and exits non-zero on error
-  - [x] `pva run` loads config, runs simulation, writes outputs
-- [x] Keep `example_params.yaml` as the canonical example config (may evolve schema; CLI must support it).
+## Metapopulation + stage structure core (RAMAS-class foundations) (0.4.x line)
 
-**Reproducibility**
+- [ ] **WP-010**: Stage-structured support (Lefkovitch) alongside age-structured (Leslie); unify internals
+- [ ] **WP-011**: Metapopulation engine v1 (patches + dispersal + recolonization + patch-specific K)
+- [ ] **WP-012**: Spatial environmental correlation + regional catastrophes (synchrony across patches)
+- [ ] **WP-013**: Habitat dynamics v1 (time-varying K per patch; optional patch enable/disable schedule)
+- [ ] **WP-014**: Metapop outputs v1 (occupancy risk, per-patch extinction, metapop abundance summaries)
 
-- [x] Replace global `np.random.*` usage with explicit `numpy.random.Generator` threading.
-- [x] Implement a stable per-replicate seed schedule (derived from a single run seed).
-- [x] Stamp run metadata in outputs:
-  - [x] package version
-  - [x] config hash (normalized serialization)
-  - [x] seed schedule
-  - [x] python + platform version
+## Management actions (Vortex-class workflow) (0.5.x line)
 
-**Outputs (standard folder layout)**
+- [ ] **WP-020**: Action schedule framework (apply interventions by time step and/or triggers)
+- [ ] **WP-021**: Harvest module (quota, proportional, age/sex selective)
+- [ ] **WP-022**: Supplementation module (stocking, captive release, head-start cohorts)
+- [ ] **WP-023**: Translocation/reintroduction module (move individuals among patches; staged releases)
 
-- [x] `pva run` produces an output directory containing:
-  - [x] `config.normalized.yaml`
-  - [x] `run_metadata.json`
-  - [x] `summary.json`
-  - [x] `trajectories.csv`
-  - [x] `risk_by_generation.csv`
-  - [x] `plots/trajectories.png`
-  - [x] `plots/extinction_hist.png`
+## Advanced stochasticity + density dependence (0.6.x line)
 
-**Tests**
+- [ ] **WP-040**: Density dependence library (multiple functions; stage/age-specific; documented)
+- [ ] **WP-041**: Environmental covariance (correlated vital-rate variation; correlation matrices)
+- [ ] **WP-042**: Time trends and regime shifts (K trends, vital-rate trends, step-change scenarios)
+- [ ] **WP-043**: Catastrophe system v2 (multiple types, duration, bonanzas, correlation across patches)
+- [ ] **WP-044**: Allee effects / depensation options (simple, documented, tested)
 
-- [x] Preserve/port existing deterministic limiting-case tests under the new package layout.
-- [x] Add invariants tests:
-  - [x] non-negativity (no negative counts)
-  - [x] no NaNs/Infs in exported numeric outputs
-- [x] Add a reproducibility test: same config+seed → identical outputs.
-- [x] Add CLI smoke/integration tests covering `init`, `validate`, `run` and verifying output artefacts exist.
+## Genetics (optional module, off by default) (0.7.x line)
 
-**Quality gates / CI**
+- [ ] **WP-050**: Genetics module v1 (track heterozygosity/gene diversity + inbreeding coefficient proxy)
+- [ ] **WP-051**: Inbreeding depression v1 (configurable effect on juvenile survival and/or reproduction)
+- [ ] **WP-052**: Genetic management actions (genetic rescue via introductions; report genetic metrics)
 
-- [x] Wire ruff format + lint, mypy, pytest locally and in CI (Python 3.12).
-- [x] Add package build step in CI (wheel + sdist).
-- [x] Add docs build step in CI (MkDocs).
+## Data + estimation helpers (0.8.x line)
 
-**Docs**
+- [ ] **WP-060**: Observation error simulation + “compare to observed” utilities (basic; offline)
+- [ ] **WP-061**: Fit helpers v1 (estimate matrix/vital rates from simple inputs; reproducible)
+- [ ] **WP-062**: Mark–recapture import helper (minimal viable pipeline; documented, tested)
 
-- [x] Add MkDocs site config (`mkdocs.yml`) using existing docs markdown as pages.
-- [x] Update README quickstart to use installed CLI (`pva ...`) rather than `python main.py`.
+## Reporting + packaging polish (0.9.x line)
 
-### Success criteria
+- [ ] **WP-070**: PDF report pack (single file export for managers; includes assumptions + plots + key tables)
+- [ ] **WP-071**: Shareable HTML report pack (static; no server) with embedded plots/tables
+- [ ] **WP-072**: Example library expansion (multiple species archetypes + teaching-ready examples)
 
-* Clean install from source works.
-* CLI supports init/validate/run.
-* CI green on Python 3.12.
-* One canonical example run is documented and produces expected artefacts.
+## Performance + scaling (still deterministic) (0.9.x line)
 
-### Release hardening (before tagging/publishing 0.1.0)
+- [ ] **WP-080**: Deterministic parallel replicates (stable RNG spawning; reproducibility tests)
+- [ ] **WP-081**: Benchmarks + profiling harness (documented performance envelope; regression guardrails)
 
-These items are required before calling `0.1.0` “release quality” (beyond “internal MVP complete”):
+## 1.0 stabilization (1.0.0 line)
 
-- [x] Fix `pva run --seed` so the resolved config (with actual seed) is exported and hash-consistent.
-- [x] Use **quasi-extinction** terminology in user-facing outputs (summary keys, CLI output, plot labels, docs).
-- [x] Harden CLI error handling (non-empty output dir, export failures) with short actionable messages and stable exit codes.
-- [x] Add `CHANGELOG.md` and a practitioner “Interpretation guide” page; ensure both are in the docs site.
+- [ ] **WP-090**: Public API freeze + backwards compatibility policy (documented and enforced)
+- [ ] **WP-091**: Config schema stability policy (migration guarantees; deprecation notes)
+- [ ] **WP-092**: Extension/plugin points v1 (user-defined functions / model components) with examples
+- [ ] **WP-093**: Release engineering for 1.0 (tags, changelog discipline, docs publish recipe)
 
-### Stop conditions (done means)
+## Phase 2 (post-1.0): point-and-click wrapper
 
-* All MVP commands work and are tested.
-* A release checklist exists and can be executed for v0.1.0.
-* Artefact Review Cycle completed for the canonical example.
+- [ ] **WP-100**: Desktop wrapper spike (local GUI that runs configs and views outputs)
+- [ ] **WP-101**: “Project” files (multi-scenario studies; GUI-friendly) + migration story
+- [ ] **WP-102**: GIS ingestion spike (raster habitat suitability → patches → K time series; offline)
 
-## Milestone: Beta foundation (0.2.x) — Scenario workflows + decision-ready summaries
+---
 
-**Status:** complete as an internal milestone (0.2.0 baseline).
+# Work Packages (detailed specs)
 
-### Scope
+## WP-001 — Parameter sweep workflow (`pva sweep`)
+**Outcome:** A practitioner can vary one parameter over a range/grid and receive one report folder summarizing risk metrics and curves.
 
-* Add scenario management and comparative reporting (`pva compare`).
-* Export decision-ready risk-over-time summaries (`risk_by_generation.csv`).
-* Add at least one additional density dependence option beyond post-hoc thinning.
+**Scope:**
+- One-at-a-time sweep (OAT) as MVP.
+- Support at least numeric scalar parameters; optionally array parameters (advanced).
 
-### Success criteria
+**Acceptance criteria:**
+- CLI: `pva sweep <config.yaml> --param <path> --values <list/range> --out <dir>`
+- Outputs: `sweep_summary.csv`, `sweep_summary.json`, at least one plot (risk vs parameter).
+- Reproducible (seeded); records seed strategy used.
+- Docs: config path notation (how to target parameters), examples, interpretation.
 
-* `pva run ...` produces `risk_by_generation.csv` and it is documented and tested.
-* Users can run multiple scenarios in one command and get a comparative report folder:
-  - per-scenario standardized outputs
-  - a combined comparison summary table (CSV + JSON)
-  - at least one comparative plot (risk over time curves)
-* At least one alternative carrying-capacity mode exists and is documented + tested.
+**Artefact evidence:**
+- A canonical sweep run folder under `artefacts/` with ≥5 sweep points.
+- Tests: CLI integration test + deterministic snapshot/sanity checks.
 
-### Stop conditions
+**Stop condition:** A user can run a sweep from docs example and interpret results without reading code.
 
-* `pva compare` exists and is covered by integration tests.
-* Comparative report artefacts are standardized and documented.
-* Artefact Review Cycle includes a ≥2-scenario comparison run with interpretation notes.
+---
 
-## Milestone: Beta value jump (0.3.x) — Sweeps + uncertainty + fair comparisons + validation
+## WP-002 — Parameter uncertainty (epistemic) as distributions
+**Outcome:** Users can represent uncertain vital rates/parameters as distributions (or ranges) and propagate that uncertainty separately from process variability.
 
-### Scope
+**Scope:**
+- Support distribution specs for a minimum set (e.g., survival, fecundity, K).
+- Sampling is deterministic given seed; sampling strategy recorded.
 
-* Add a practitioner-facing parameter sweep workflow producing a single report folder (`pva sweep`).
-* Add optional parameter uncertainty (epistemic) distinct from environmental stochasticity (process).
-* Make fair comparisons the default for `pva compare` (common random numbers).
-* Add a validation pack for scientific credibility (toy deterministic equivalence + edge cases).
+**Acceptance criteria:**
+- Config supports distribution definitions (documented).
+- Outputs clearly distinguish:
+  - process stochasticity
+  - parameter uncertainty (epistemic)
+- Adds uncertainty summary outputs (e.g., between-parameter-sample variance).
 
-### Success criteria
+**Artefact evidence:**
+- Canonical uncertainty-enabled run folder under `artefacts/`.
+- Tests cover: determinism, schema migration, output presence.
 
-* `pva sweep` exists, is documented, and produces:
-  - `sweep_summary.csv` + `.json`
-  - at least one plot showing risk metric vs swept parameter
-* Parameter uncertainty is configurable, documented, and reflected in outputs/config hashes.
-* `pva compare` uses common random numbers by default and records the chosen seed strategy.
-* Tests include:
-  - deterministic matrix projection equivalence for a toy model
-  - additional edge-case sanity tests
+**Stop condition:** Docs include a “uncertainty vs variability” section with an end-to-end example.
 
-### Stop conditions
+---
 
-* CI gates are green.
-* Artefact Review Cycle completed with:
-  - a canonical sweep run folder under `artefacts/`
-  - a canonical uncertainty-enabled run folder under `artefacts/`
-  - a compare run demonstrating fair seeding behavior under `artefacts/`
-* Interpretation notes recorded in `docs/log/`.
+## WP-003 — Fair comparisons by default for `pva compare`
+**Outcome:** Scenario comparisons are variance-reduced by default using common random numbers (CRN), unless user opts out.
 
-## Milestone: 1.0 (1.0.0) — Stable API and extension-ready core
+**Acceptance criteria:**
+- If user does not specify seeds (or seeds differ), `pva compare` chooses and records one base seed and applies it consistently.
+- Writes `compare_metadata.json` documenting seed policy and scenario list.
+- Tests confirm identical base seeds across scenarios unless explicitly disabled.
 
-### Scope
+**Stop condition:** The default behavior matches “fair comparison” expectations for practitioners.
 
-* Freeze public API and config schema with versioning/migrations as needed.
-* Improve cross-platform robustness and packaging maturity.
-* Formalize extension points for future model modules.
+---
 
-### Success criteria
+## WP-004 — Validation pack v1
+**Outcome:** Increase scientific credibility via documented assumptions and validation tests.
 
-* Users can upgrade minor versions without breaking configs.
-* The library can be embedded by a future GUI without refactors.
+**Acceptance criteria:**
+- Deterministic toy-model equivalence:
+  - matrix update equivalence for a toy Leslie/Lefkovich case.
+- Edge-case battery:
+  - K < N0
+  - catastrophe prob = 1
+  - time_steps = 0
+  - replicates = 1
+  - q_threshold = 0 and >0
+- Documentation page: “Model assumptions and validation” linked in docs nav.
 
-### Stop conditions
+**Stop condition:** Validation tests run in CI and are stable; docs explain what they do and do not prove.
 
-* Public API documented and stable.
-* Config schema versioning strategy implemented.
-* Cross-platform install smoke tests exist in CI.
+---
 
-### Concrete 1.0 task breakdown (engineer-facing)
+## WP-005 — Results reader (`pva report`)
+**Outcome:** Given an output folder, users can regenerate plots and summaries without rerunning simulations.
 
-These tasks define the concrete work needed to reach the 1.0 stop conditions.
+**Acceptance criteria:**
+- CLI: `pva report <run_dir> [--out <dir>]`
+- Reads `summary.json`, `trajectories.csv`, `risk_by_generation.csv` and rebuilds plots consistently.
+- Produces either a refreshed `plots/` folder or a report folder.
 
-**Config schema versioning + migrations**
+**Stop condition:** A manager can be sent the run folder and regenerate visuals offline.
 
-- [x] Add an explicit top-level `schema_version` field to configs (assume `1` if missing).
-- [x] Implement a migration pipeline `schema_version -> current`:
-  - [x] reject configs with a higher schema version than supported (with a clear error),
-  - [x] keep migrations deterministic and auditable.
-- [x] Add `pva migrate <in.yaml> --out <out.yaml>` to write an upgraded config.
-- [x] Add tests covering:
-  - [x] legacy config import still works,
-  - [x] missing `schema_version` still works (treated as v1),
-  - [x] `pva migrate` produces a valid config and preserves semantics,
-  - [x] normalized config export includes `schema_version`.
+---
 
-**Public API stability**
+## WP-006 — Global sensitivity analysis (GSA) workflow
+**Outcome:** A seeded, offline, global sensitivity workflow (not just OAT).
 
-- [x] Define and document the supported public API surface (`pypva.*`).
-- [x] Add a small compatibility test that imports and exercises the public API.
+**Acceptance criteria:**
+- CLI produces a single report folder with:
+  - sensitivity indices table
+  - at least one plot
+  - recorded sampling method and seed
+- Clear docs warning about computational cost and interpretation.
 
-**Cross-platform install smoke tests**
+**Stop condition:** One canonical GSA example exists and runs in reasonable time in CI “smoke” mode (small settings).
 
-- [x] Add a CI smoke job that installs and runs `pva --help` on Linux/macOS/Windows.
-- [x] Keep runtime offline-first (no network access assumed by `pva`).
+---
 
-## Backlog (explicitly not MVP unless promoted)
+## WP-010 — Stage-structured support (Lefkovich) + internal unification
+**Outcome:** Support both age-based (Leslie) and stage-based (Lefkovich) models under one engine.
 
-* Metapopulation structure (multiple subpopulations + dispersal)
-* Genetics / inbreeding depression modules
-* Harvest, supplementation, translocation actions as first-class interventions
-* Parallel execution / performance optimizations beyond obvious improvements
-* Desktop UI wrapper (Phase 2)
+**Acceptance criteria:**
+- Config can declare either age structure or stage structure.
+- Internals unify on a common “state vector” representation.
+- Tests include a stage-structured toy case and determinism checks.
+
+**Stop condition:** Docs include a stage-structured example.
+
+---
+
+## WP-011 — Metapopulation engine v1 (patches + dispersal + recolonization)
+**Outcome:** A RAMAS-class core: multiple patches with dispersal and patch-specific dynamics.
+
+**Acceptance criteria:**
+- Config defines patches, K per patch, and a dispersal specification.
+- Simulation outputs:
+  - per-patch trajectories
+  - metapop totals
+  - per-patch quasi-extinction risk
+- Dispersal can be age/stage-specific (at least via a simple mechanism).
+
+**Stop condition:** `pva run` supports both single-pop and metapop configs with consistent output structure.
+
+---
+
+## WP-012 — Spatial environmental correlation + regional catastrophes
+**Outcome:** Support synchrony across patches via correlated environment and/or correlated catastrophes.
+
+**Acceptance criteria:**
+- Config supports correlation structures (simple first).
+- Documented semantics and limitations.
+- Tests confirm determinism and qualitatively expected synchrony behavior.
+
+---
+
+## WP-013 — Habitat dynamics v1 (time-varying K)
+**Outcome:** Time series of K (and optionally patch enable/disable) to represent habitat change.
+
+**Acceptance criteria:**
+- Config supports K-by-time (per patch).
+- Outputs include the K series used and clear plots/summary.
+
+---
+
+## WP-014 — Metapop outputs v1 (occupancy and risk)
+**Outcome:** Decision-ready metapop metrics.
+
+**Acceptance criteria:**
+- Exports occupancy by time (fraction of patches occupied / above threshold).
+- Exports patch extinction probability and colonization events (if modeled).
+- Documentation includes how to interpret occupancy vs abundance vs risk.
+
+---
+
+## WP-020 — Action schedule framework
+**Outcome:** A general mechanism to apply interventions by time step and/or triggers.
+
+**Acceptance criteria:**
+- Config supports an ordered list of actions with:
+  - time step OR trigger condition
+  - action type + parameters
+- Actions are logged into outputs as “applied interventions.”
+
+---
+
+## WP-021 — Harvest module
+**Outcome:** Harvest is a first-class action (quota/proportional/selective).
+
+**Acceptance criteria:**
+- Harvest can target age/stage/sex and/or patches.
+- Tests cover at least one selective harvest scenario.
+- Documentation includes caveats and interpretation.
+
+---
+
+## WP-022 — Supplementation module
+**Outcome:** Add individuals to population(s) as a scheduled/triggered action.
+
+**Acceptance criteria:**
+- Add cohorts by age/stage/sex, optionally per patch.
+- Outputs record the supplementation events.
+
+---
+
+## WP-023 — Translocation/reintroduction module
+**Outcome:** Move individuals among patches and/or reintroduce to empty patches.
+
+**Acceptance criteria:**
+- Translocation respects donor constraints and records events.
+- Tests cover conservation translocation scenarios (simple).
+
+---
+
+## WP-040 — Density dependence library
+**Outcome:** Multiple density dependence options beyond caps, documented and test-backed.
+
+**Acceptance criteria:**
+- At least 3 new density dependence forms (e.g., Beverton–Holt-like, Ricker-like, theta-logistic-like) implemented in a clear, modular way.
+- Works with single-pop and metapop.
+- Docs specify semantics: which vital rates are modified, when, and why.
+
+---
+
+## WP-041 — Environmental covariance among vital rates
+**Outcome:** Correlated variation among vital rates (e.g., survival-fecundity covariance).
+
+**Acceptance criteria:**
+- Config supports covariance/correlation specification.
+- Deterministic given seed; output records matrices used.
+
+---
+
+## WP-042 — Time trends and regime shifts
+**Outcome:** Represent directional change (climate trends) and step changes.
+
+**Acceptance criteria:**
+- Config supports time-dependent modifiers for K and/or vital rates.
+- Documentation includes an example and interpretation warnings.
+
+---
+
+## WP-043 — Catastrophe system v2
+**Outcome:** Multiple catastrophe types, duration, and correlation.
+
+**Acceptance criteria:**
+- Support multi-year catastrophes (duration distribution).
+- Support “bonanza” (positive multipliers) as the same mechanism.
+- Support correlation across patches (regional events).
+- Outputs include event logs.
+
+---
+
+## WP-044 — Allee effects / depensation
+**Outcome:** Optional Allee effect mechanism.
+
+**Acceptance criteria:**
+- At least one Allee model implemented (simple and documented).
+- Tests demonstrate qualitative effect.
+
+---
+
+## WP-050 — Genetics module v1 (optional)
+**Outcome:** Optional genetics/inbreeding tracking and reporting.
+
+**Acceptance criteria:**
+- Config toggle turns genetics on/off (default off).
+- Reports include at least:
+  - an inbreeding coefficient proxy
+  - heterozygosity/gene diversity proxy
+- Deterministic given seed (important).
+
+---
+
+## WP-051 — Inbreeding depression v1
+**Outcome:** Optional inbreeding depression affecting survival and/or reproduction.
+
+**Acceptance criteria:**
+- Configurable effect size and target (juvenile survival minimum).
+- Docs include warnings about parameterization and interpretation.
+
+---
+
+## WP-052 — Genetic management actions
+**Outcome:** Genetic rescue scenarios via introductions are representable and reported.
+
+---
+
+## WP-060 — Observation error + observed-data utilities
+**Outcome:** Simulate observation error and provide basic comparison utilities.
+
+**Acceptance criteria:**
+- Config supports observation error model for “observed N.”
+- Outputs include observed vs true summaries.
+
+---
+
+## WP-061 — Fit helpers v1
+**Outcome:** Fit/derive model inputs from common practitioner inputs (simple, transparent).
+
+**Acceptance criteria:**
+- At least one helper that builds a matrix model from life table-style inputs.
+- Outputs include a reproducible summary of derived parameters.
+
+---
+
+## WP-062 — Mark–recapture import helper (minimal viable)
+**Outcome:** Provide an on-ramp from marked-individual data to model configuration.
+
+**Acceptance criteria:**
+- Minimal import format + example dataset.
+- Offline and reproducible; clear documentation.
+
+---
+
+## WP-070 — PDF report pack
+**Outcome:** One-click manager report.
+
+**Acceptance criteria:**
+- Generates a PDF containing:
+  - key metrics
+  - plots
+  - assumptions and config summary
+  - scenario comparison (if applicable)
+- Works offline.
+
+---
+
+## WP-071 — Shareable HTML report pack (static)
+**Outcome:** A static report folder with an index page summarizing results.
+
+---
+
+## WP-072 — Example library expansion
+**Outcome:** A library of archetypal models (teaching + practical) with documentation.
+
+**Acceptance criteria:**
+- ≥6 example configs covering:
+  - short-lived vs long-lived
+  - low vs high fecundity
+  - metapop vs single-pop
+  - management actions example
+- Each example has a short interpretation note.
+
+---
+
+## WP-080 — Deterministic parallel replicates
+**Outcome:** Faster runs without breaking determinism.
+
+**Acceptance criteria:**
+- Parallel replicates option produces bitwise-identical outputs to serial mode for the same seed/config (or a documented, testable equivalence if bitwise identity is infeasible).
+- Clear docs on reproducibility policy.
+
+---
+
+## WP-081 — Benchmarks + profiling harness
+**Outcome:** Guardrails on performance regressions.
+
+---
+
+## WP-090 — Public API freeze + compatibility policy (1.0 hardening)
+**Outcome:** Clearly define what is stable for external callers.
+
+---
+
+## WP-091 — Config schema stability policy
+**Outcome:** Clear migration/deprecation story for long-lived practitioner configs.
+
+---
+
+## WP-092 — Extension/plugin points v1
+**Outcome:** “User-defined functions” / plug-in components in a controlled way.
+
+**Acceptance criteria:**
+- A documented mechanism to add:
+  - new density dependence
+  - new catastrophe types
+  - new actions
+- Example plugin included in-repo.
+
+---
+
+## WP-093 — Release engineering for 1.0
+**Outcome:** Make tagging/publishing routine and safe.
+
+---
+
+## WP-100 — Desktop wrapper spike (Phase 2)
+**Outcome:** A minimal point-and-click wrapper that can:
+- select config
+- run
+- open results and plots
+
+Keep scope small and reversible.
+
+---
+
+## WP-101 — “Project” files (multi-scenario studies)
+**Outcome:** A single project file that defines:
+- scenarios
+- sweeps
+- uncertainty settings
+- outputs location
+…for GUI friendliness.
+
+---
+
+## WP-102 — GIS ingestion spike (habitat suitability → patches)
+**Outcome:** A minimal offline pipeline:
+- ingest raster-like grids (simple formats first)
+- derive patches and patch metrics
+- generate K time series inputs
+
+Keep it a spike until validated by user needs.
+
+---
+
+# Milestone map (non-binding, for orientation)
+
+- 0.3.x: Analysis workbench + credibility (WP-001..006)
+- 0.4.x: Metapopulation + stage structure (WP-010..014)
+- 0.5.x: Management actions (WP-020..023)
+- 0.6.x: Advanced stochasticity + density dependence (WP-040..044)
+- 0.7.x: Genetics (WP-050..052)
+- 0.8.x: Data + estimation helpers (WP-060..062)
+- 0.9.x: Reporting + performance (WP-070..081)
+- 1.0.0: API/schema/plugin stabilization (WP-090..093)
+- Post-1.0: Desktop/GIS (WP-100..102)
+
+---
+
+# Backlog (not promoted; add to Priority Queue only when ready)
+
+- Individual-based simulation backend (IBM) as an alternative engine (opt-in)
+- Multi-species aggregated risk workflows
+- IUCN Red List-oriented reporting pack (criteria-aligned outputs)
+- Spatially explicit habitat suitability modeling beyond patch-based abstraction
+- Bayesian parameter estimation or integration with external statistical tooling
+- Advanced adaptive management (policy search, robust decision-making)
+- Import/export compatibility bridges for common legacy tools (where feasible and legal)
