@@ -9,4 +9,5 @@ Entries:
 - 2025-12-14_pi-round1-release-hardening.md
 - 2025-12-14_pi-round1-artefact-refresh.md
 - 2025-12-14_pi-review-zip-naming.md
+- 2025-12-14_beta-foundation-scenarios-and-risk.md
 - 2025-12-14_tests-and-gap-audit.md

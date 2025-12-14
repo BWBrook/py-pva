@@ -23,6 +23,7 @@ This checklist defines what must be true before tagging a release (e.g., `v0.1.0
   * normalized config
   * run metadata (including version and config hash)
   * summary + trajectories exports
+  * risk-by-generation export
   * plots (if enabled)
 
 ## 4. Documentation

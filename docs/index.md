@@ -20,6 +20,7 @@ The output directory contains:
 - `run_metadata.json`
 - `summary.json`
 - `trajectories.csv`
+- `risk_by_generation.csv`
 - `plots/trajectories.png`
 - `plots/extinction_hist.png`
 

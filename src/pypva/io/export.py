@@ -2,15 +2,27 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 from pathlib import Path
 
+import numpy as np
+
 from ..config import PVAConfig
+from ..metrics import risk_by_generation_from_result
 from ..result import PVAResult
 
 
 def _write_json(path: Path, payload: object) -> None:
     text = json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False)
     path.write_text(text + "\n", encoding="utf-8")
+
+
+def _fmt_float(value: float) -> str:
+    if math.isnan(value):
+        return "NaN"
+    if math.isinf(value):
+        return "Inf" if value > 0 else "-Inf"
+    return f"{value:.6f}"
 
 
 def write_run_outputs(
@@ -52,6 +64,20 @@ def write_run_outputs(
                 writer.writerow(
                     [replicate, int(row.generation), int(row.female), int(row.male), int(row.total)]
                 )
+
+    risk_df = risk_by_generation_from_result(result)
+    risk_path = out_dir / "risk_by_generation.csv"
+    with risk_path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(list(risk_df.columns))
+        for row in risk_df.itertuples(index=False):
+            out_row: list[object] = []
+            for value in row:
+                if isinstance(value, (float, np.floating)):
+                    out_row.append(_fmt_float(float(value)))
+                else:
+                    out_row.append(value)
+            writer.writerow(out_row)
 
     if make_plots:
         plots_dir = out_dir / "plots"

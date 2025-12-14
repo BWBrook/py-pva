@@ -5,6 +5,21 @@ All notable changes to **py-pva** will be documented in this file.
 This project follows semantic versioning in spirit (pre-1.0 releases may include
 breaking changes as the API stabilizes).
 
+## Unreleased (0.2.0)
+
+### Added
+
+- New decision-ready run artefact: `risk_by_generation.csv` (risk over time + distribution summaries).
+- Scenario comparison workflow: `pva compare ... --out comparison/` producing:
+  - per-scenario output subfolders under `scenarios/`
+  - `comparison_summary.csv` and `comparison_summary.json`
+  - `plots/risk_over_time.png`
+- Alternative carrying-capacity mode: `model.population.density_dependence: births_cap` (birth-limited density dependence).
+
+### Changed
+
+- Config schema now includes `model.population.density_dependence` (default `posthoc_cap`).
+
 ## 0.1.0 — 2025-12-14 (release candidate)
 
 ### Added
@@ -32,4 +47,3 @@ breaking changes as the API stabilizes).
 - `pva run --seed ...` now consistently writes the resolved config (including the actual seed used) and
   avoids config-hash mismatches during export.
 - Carrying capacity enforcement is a strict bound (`total <= K`) even in stochastic mode.
-

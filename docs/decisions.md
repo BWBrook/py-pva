@@ -100,6 +100,35 @@ Add a new entry whenever you make a choice that meaningfully constrains future w
 
 **Rationale:** Keeps review bundles uniquely identifiable and makes it easy to correlate a ZIP back to a specific code state.
 
+## 2025-12-14 — Risk-over-time run artefact (`risk_by_generation.csv`)
+
+**Decision:** Every `pva run` exports `risk_by_generation.csv` with one row per generation summarizing:
+
+* fraction of replicates at/under `q_threshold`
+* mean/median total population size
+* selected quantiles of total population size (`q05`, `q25`, `q75`, `q95`)
+
+**Rationale:** Practitioners often need “risk by time horizon” and distribution-over-time summaries, not just a single end-of-run probability.
+
+## 2025-12-14 — Scenario comparison workflow (`pva compare`)
+
+**Decision:** Add a CLI subcommand `pva compare` that accepts multiple config files and writes a single report folder:
+
+* `scenarios/<name>/` subfolders with standard per-run outputs
+* `comparison_summary.csv` and `comparison_summary.json`
+* `plots/risk_over_time.png` (risk curves)
+
+**Rationale:** Comparative workflows are the next highest-leverage practitioner capability after single-run reproducible outputs.
+
+## 2025-12-14 — Alternative carrying capacity mode (`births_cap`)
+
+**Decision:** Add `model.population.density_dependence` with:
+
+* `posthoc_cap` (default): post-hoc thinning across sex×age buckets to enforce `total <= K`
+* `births_cap`: limit births to remaining capacity after survival (birth-limited density dependence)
+
+**Rationale:** Provides a biologically interpretable alternative to “instant density-dependent mortality” while keeping deterministic, auditable behavior.
+
 ## Open decisions (to resolve later)
 
 * Config schema versioning strategy (how to migrate configs across versions)

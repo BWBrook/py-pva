@@ -72,6 +72,7 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
             female=np.asarray(model.population.initial_females, dtype=int),
             male=np.asarray(model.population.initial_males, dtype=int),
             carrying_capacity=model.population.carrying_capacity,
+            density_dependence=str(model.population.density_dependence),
             reproduction_age=model.population.reproduction_age,
             male_birth_prop=float(model.population.male_birth_prop),
         )

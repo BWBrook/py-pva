@@ -92,6 +92,46 @@ def test_carrying_capacity_bounds_total_with_noise() -> None:
         assert pop.female.sum() + pop.male.sum() <= 50
 
 
+def test_density_dependence_births_cap_differs_from_posthoc_cap() -> None:
+    """Birth-limited K should preserve survivors rather than thinning across all ages."""
+    rng = np.random.default_rng(123)
+    initial_females = np.array([0, 10])
+    initial_males = np.array([0, 10])
+    survival = np.array([1.0, 1.0])
+    fertility = np.array([0.0, 1.0])  # 10 births from the adult females
+    vr = VitalRates(survival, survival, fertility, fertility)
+
+    posthoc = Population(
+        initial_females.copy(),
+        initial_males.copy(),
+        carrying_capacity=20,
+        density_dependence="posthoc_cap",
+        reproduction_age=1,
+        male_birth_prop=0.5,
+    )
+    births_cap = Population(
+        initial_females.copy(),
+        initial_males.copy(),
+        carrying_capacity=20,
+        density_dependence="births_cap",
+        reproduction_age=1,
+        male_birth_prop=0.5,
+    )
+
+    posthoc.advance_generation(vr, rng=rng, catastrophe=None, demo_noise=False, env_noise=False)
+    births_cap.advance_generation(vr, rng=rng, catastrophe=None, demo_noise=False, env_noise=False)
+
+    # Posthoc cap thins adults and newborns proportionally to reach K.
+    assert int(posthoc.female[1]) < 10
+    assert int(posthoc.male[1]) < 10
+
+    # Birth-limited cap keeps the adults and reduces births to fit the remaining capacity.
+    assert births_cap.female[1] == 10
+    assert births_cap.male[1] == 10
+    assert births_cap.female[0] == 0
+    assert births_cap.male[0] == 0
+
+
 def test_parse_args_yaml(tmp_path) -> None:
     """Config loader should accept the legacy flat YAML schema."""
     import yaml

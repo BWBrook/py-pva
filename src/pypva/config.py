@@ -79,6 +79,7 @@ class PopulationConfig:
     initial_females: list[int]
     initial_males: list[int]
     carrying_capacity: int | None = None
+    density_dependence: str = "posthoc_cap"
     reproduction_age: int = 1
     male_birth_prop: float = 0.5
 
@@ -97,6 +98,10 @@ class PopulationConfig:
             _require(v >= 0, f"model.population: initial_males[{i}] must be >= 0")
         if self.carrying_capacity is not None:
             _require(self.carrying_capacity > 0, "model.population: carrying_capacity must be > 0")
+        _require(
+            self.density_dependence in {"posthoc_cap", "births_cap"},
+            "model.population: density_dependence must be one of: posthoc_cap, births_cap",
+        )
         _require(
             0 <= self.reproduction_age < age_classes,
             "model.population: reproduction_age out of range",
@@ -350,6 +355,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             "initial_females",
             "initial_males",
             "carrying_capacity",
+            "density_dependence",
             "reproduction_age",
             "male_birth_prop",
         },
@@ -363,6 +369,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             pop_raw.get("initial_males", []), context="model.population.initial_males"
         ),
         carrying_capacity=pop_raw.get("carrying_capacity"),
+        density_dependence=str(pop_raw.get("density_dependence", "posthoc_cap")),
         reproduction_age=int(pop_raw.get("reproduction_age", 1)),
         male_birth_prop=float(pop_raw.get("male_birth_prop", 0.5)),
     )

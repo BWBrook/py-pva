@@ -5,6 +5,8 @@ Each milestone includes scope, success criteria, and explicit stop conditions.
 
 ## Milestone: MVP (0.1.0) — Installable, reproducible core + CLI
 
+**Status:** complete as an internal milestone (0.1.0 release candidate).
+
 ### Scope
 
 * Convert the current simulator into a standard Python package with a stable minimal API.
@@ -88,6 +90,7 @@ These are the concrete tasks to complete MVP, written so they can be checked off
   - [x] `run_metadata.json`
   - [x] `summary.json`
   - [x] `trajectories.csv`
+  - [x] `risk_by_generation.csv`
   - [x] `plots/trajectories.png`
   - [x] `plots/extinction_hist.png`
 
@@ -133,23 +136,28 @@ These items are required before calling `0.1.0` “release quality” (beyond �
 * A release checklist exists and can be executed for v0.1.0.
 * Artefact Review Cycle completed for the canonical example.
 
-## Milestone: Beta (0.5.0) — Practitioner workflows (scenarios + richer models)
+## Milestone: Beta foundation (0.2.x) — Scenario workflows + decision-ready summaries
 
 ### Scope
 
-* Add scenario management and comparative reporting.
-* Add at least one additional density dependence option.
-* Separate parameter uncertainty from environmental stochasticity (optional feature).
+* Add scenario management and comparative reporting (`pva compare`).
+* Export decision-ready risk-over-time summaries (`risk_by_generation.csv`).
+* Add at least one additional density dependence option beyond post-hoc thinning.
 
 ### Success criteria
 
-* Users can run multiple scenarios and get a comparative report folder.
-* Docs include “How to compare interventions” walkthrough.
+* `pva run ...` produces `risk_by_generation.csv` and it is documented and tested.
+* Users can run multiple scenarios in one command and get a comparative report folder:
+  - per-scenario standardized outputs
+  - a combined comparison summary table (CSV + JSON)
+  - at least one comparative plot (risk over time curves)
+* At least one alternative carrying-capacity mode exists and is documented + tested.
 
 ### Stop conditions
 
-* Scenario runner command exists and is covered by tests.
+* `pva compare` exists and is covered by integration tests.
 * Comparative report artefacts are standardized and documented.
+* Artefact Review Cycle includes a ≥2-scenario comparison run with interpretation notes.
 
 ## Milestone: 1.0 (1.0.0) — Stable API and extension-ready core
 

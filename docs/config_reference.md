@@ -5,6 +5,7 @@ This page documents the **MVP YAML configuration schema** used by:
 - `pva init --out config.yaml`
 - `pva validate config.yaml`
 - `pva run config.yaml --out results/`
+- `pva compare config_a.yaml config_b.yaml --out comparison/`
 
 The canonical example is `example_params.yaml` in the repo root.
 
@@ -135,12 +136,28 @@ If set, enforces a strict population ceiling **after each generation update**:
 
 - total population is always `<= carrying_capacity`
 
-In stochastic mode (`simulation.demo_noise: true`), this is implemented using
-multinomial thinning across all sex×age buckets so the post-cap total is exactly `K`.
+The exact density feedback depends on `model.population.density_dependence`:
+
+- `posthoc_cap` (default): multinomial thinning across all sex×age buckets so the post-cap total is exactly `K`
+- `births_cap`: births are limited to the remaining capacity after survival; if totals still exceed `K`
+  (e.g., initial population already exceeds `K`), the engine falls back to post-hoc thinning to enforce the bound
 
 Constraints:
 
 - if set, must be `> 0`
+
+#### `model.population.density_dependence` (str, default: `posthoc_cap`)
+
+Controls *how* carrying capacity `K` is enforced when `model.population.carrying_capacity` is set.
+
+Allowed values:
+
+- `posthoc_cap` — strict post-hoc thinning across all individuals (sex×age buckets)
+- `births_cap` — limit births to remaining capacity after survival (birth-limited density dependence)
+
+Notes:
+
+- When `carrying_capacity` is `null`, this setting has no effect (but is still accepted).
 
 #### `model.population.reproduction_age` (int, default: 1)
 
@@ -181,6 +198,29 @@ If `true`, `pva run` writes plots into `plots/` under the output directory:
 - `plots/extinction_hist.png`
 
 You can also disable plots at runtime with `pva run --no-plots`.
+
+## Standard run output artefacts (produced by `pva run`)
+
+Every run output directory contains:
+
+- `config.normalized.yaml`
+- `run_metadata.json`
+- `summary.json`
+- `trajectories.csv`
+- `risk_by_generation.csv`
+
+If plots are enabled, it also contains:
+
+- `plots/trajectories.png`
+- `plots/extinction_hist.png`
+
+### `risk_by_generation.csv`
+
+One row per generation with decision-ready summaries:
+
+- `fraction_at_or_below_threshold`: fraction of replicates with `total <= q_threshold` at that time step
+- `mean_total`, `median_total`
+- quantiles of total population size (`q05_total`, `q25_total`, `q75_total`, `q95_total`)
 
 ## Legacy config schema (supported)
 

@@ -6,8 +6,8 @@ This project is intended to become an open-source, extensible alternative to pro
 
 ## Status
 
-MVP packaging is in place: the project is pip-installable and provides a `pva` CLI.
-See `docs/roadmap.md` for remaining scope toward a release-quality v0.1.0.
+The `pypva` package is pip-installable and provides a practitioner-facing `pva` CLI.
+See `docs/roadmap.md` for current milestone scope (MVP → Beta).
 
 ## What it does (current core model)
 
@@ -17,6 +17,8 @@ See `docs/roadmap.md` for remaining scope toward a release-quality v0.1.0.
 * Catastrophes (optional)
 * Carrying capacity / density feedback (optional)
 * Replicate simulations and quasi-extinction metrics
+* Risk-over-time summaries (`risk_by_generation.csv`)
+* Scenario comparison workflow (`pva compare`)
 * Summary tables and basic plots
 
 ## Quickstart (from source)

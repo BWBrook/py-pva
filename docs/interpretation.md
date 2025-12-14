@@ -70,6 +70,22 @@ Notes:
 - After a replicate reaches quasi-extinction, the remaining time steps are padded with zeros in exports.
 - If you set a carrying capacity `K`, totals are strictly bounded: `total <= K`.
 
+## Risk over time (`risk_by_generation.csv`)
+
+`risk_by_generation.csv` summarizes the simulation at each time step (generation) across replicates.
+
+It includes:
+
+- `fraction_at_or_below_threshold`: fraction of replicates with `total <= q_threshold` at that generation
+- summary statistics of `total` across replicates:
+  - `mean_total`, `median_total`
+  - selected quantiles (`q05_total`, `q25_total`, `q75_total`, `q95_total`)
+
+Important interpretation note:
+
+- Because replicates are padded with zeros after quasi-extinction, the fraction at/below threshold is typically
+  a **non-decreasing** curve over time (replicates “stay” quasi-extinct once they cross the threshold).
+
 ## Plots (`plots/`)
 
 If plotting is enabled, you will also see:
@@ -98,4 +114,3 @@ py-pva is intended for screening and scenario exploration. It is not a substitut
 - expert elicitation and validation against field data
 - sensitivity analysis and uncertainty quantification
 - careful review of model assumptions (density dependence, catastrophes, etc.)
-

@@ -15,6 +15,7 @@ class Population:
     female: np.ndarray
     male: np.ndarray
     carrying_capacity: int | None = None
+    density_dependence: str = "posthoc_cap"
     reproduction_age: int = 1
     male_birth_prop: float = 0.5
 
@@ -74,6 +75,15 @@ class Population:
                 births += int(rng.poisson(n_females * rate))
             else:
                 births += round(n_females * rate)
+
+        # Density dependence option: limit births to remaining capacity (if configured).
+        if self.carrying_capacity is not None and self.density_dependence == "births_cap":
+            survivors_total = int(new_f.sum() + new_m.sum())
+            remaining = int(self.carrying_capacity - survivors_total)
+            if remaining <= 0:
+                births = 0
+            elif births > remaining:
+                births = remaining
 
         if births > 0:
             if demo_noise:
