@@ -5,7 +5,23 @@ All notable changes to **py-pva** will be documented in this file.
 This project follows semantic versioning in spirit (pre-1.0 releases may include
 breaking changes as the API stabilizes).
 
-## Unreleased (0.2.0)
+## Unreleased
+
+### Added
+
+- New CLI workflow `pva sweep` for one-parameter grid sweeps, producing:
+  - per-point outputs under `points/`
+  - `sweep_summary.csv` + `.json`
+  - a plot of quasi-extinction probability vs swept parameter (numeric sweeps)
+- Optional parameter uncertainty (`uncertainty.*`) sampled once per replicate, distinct from environmental noise.
+- `pva compare` fair-comparison default (common random numbers) with deterministic seed derivation and `--independent-seeds`.
+- Validation pack additions: deterministic toy matrix equivalence and additional edge-case tests.
+
+### Changed
+
+- Config schema now includes an `uncertainty` section (defaults to disabled).
+
+## 0.2.0 — 2025-12-14 (internal milestone)
 
 ### Added
 

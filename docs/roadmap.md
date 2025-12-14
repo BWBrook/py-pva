@@ -138,6 +138,8 @@ These items are required before calling `0.1.0` “release quality” (beyond �
 
 ## Milestone: Beta foundation (0.2.x) — Scenario workflows + decision-ready summaries
 
+**Status:** complete as an internal milestone (0.2.0 baseline).
+
 ### Scope
 
 * Add scenario management and comparative reporting (`pva compare`).
@@ -158,6 +160,35 @@ These items are required before calling `0.1.0` “release quality” (beyond �
 * `pva compare` exists and is covered by integration tests.
 * Comparative report artefacts are standardized and documented.
 * Artefact Review Cycle includes a ≥2-scenario comparison run with interpretation notes.
+
+## Milestone: Beta value jump (0.3.x) — Sweeps + uncertainty + fair comparisons + validation
+
+### Scope
+
+* Add a practitioner-facing parameter sweep workflow producing a single report folder (`pva sweep`).
+* Add optional parameter uncertainty (epistemic) distinct from environmental stochasticity (process).
+* Make fair comparisons the default for `pva compare` (common random numbers).
+* Add a validation pack for scientific credibility (toy deterministic equivalence + edge cases).
+
+### Success criteria
+
+* `pva sweep` exists, is documented, and produces:
+  - `sweep_summary.csv` + `.json`
+  - at least one plot showing risk metric vs swept parameter
+* Parameter uncertainty is configurable, documented, and reflected in outputs/config hashes.
+* `pva compare` uses common random numbers by default and records the chosen seed strategy.
+* Tests include:
+  - deterministic matrix projection equivalence for a toy model
+  - additional edge-case sanity tests
+
+### Stop conditions
+
+* CI gates are green.
+* Artefact Review Cycle completed with:
+  - a canonical sweep run folder under `artefacts/`
+  - a canonical uncertainty-enabled run folder under `artefacts/`
+  - a compare run demonstrating fair seeding behavior under `artefacts/`
+* Interpretation notes recorded in `docs/log/`.
 
 ## Milestone: 1.0 (1.0.0) — Stable API and extension-ready core
 

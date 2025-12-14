@@ -6,6 +6,7 @@ This page documents the **MVP YAML configuration schema** used by:
 - `pva validate config.yaml`
 - `pva run config.yaml --out results/`
 - `pva compare config_a.yaml config_b.yaml --out comparison/`
+- `pva sweep config.yaml --param ... --values ... --out sweep/`
 
 The canonical example is `example_params.yaml` in the repo root.
 
@@ -16,6 +17,7 @@ A config is a YAML mapping with three top-level keys:
 - `simulation`: replicate/time-step settings and reproducibility controls
 - `model`: model parameters (vital rates, initial population, catastrophes)
 - `outputs`: run output preferences
+- `uncertainty`: optional parameter uncertainty controls
 
 Example:
 
@@ -35,6 +37,11 @@ model:
 
 outputs:
   make_plots: true
+
+uncertainty:
+  enabled: false
+  sd_survival: 0.0
+  sd_fertility: 0.0
 ```
 
 ## `simulation`
@@ -199,6 +206,26 @@ If `true`, `pva run` writes plots into `plots/` under the output directory:
 
 You can also disable plots at runtime with `pva run --no-plots`.
 
+## `uncertainty` (parameter uncertainty; optional)
+
+This section controls **epistemic uncertainty** (parameter uncertainty) on the *mean* vital rates.
+It is distinct from environmental stochasticity (`simulation.env_noise`):
+
+- **Parameter uncertainty**: sampled once per replicate and held constant over time.
+- **Environmental noise**: applied each time step (generation).
+
+### `uncertainty.enabled` (bool, default: false)
+
+If `true`, the engine samples per-replicate multipliers for the vital rates.
+
+### `uncertainty.sd_survival` (float, default: 0.0)
+
+Standard deviation of the multiplicative Normal noise applied to survival rates (once per replicate).
+
+### `uncertainty.sd_fertility` (float, default: 0.0)
+
+Standard deviation of the multiplicative Normal noise applied to fertility rates (once per replicate).
+
 ## Standard run output artefacts (produced by `pva run`)
 
 Every run output directory contains:
@@ -221,6 +248,24 @@ One row per generation with decision-ready summaries:
 - `fraction_at_or_below_threshold`: fraction of replicates with `total <= q_threshold` at that time step
 - `mean_total`, `median_total`
 - quantiles of total population size (`q05_total`, `q25_total`, `q75_total`, `q95_total`)
+
+## Scenario comparison report (produced by `pva compare`)
+
+`pva compare` creates a single output folder containing:
+
+- `scenarios/<scenario_name>/` (standard per-run artefacts for each scenario)
+- `comparison_summary.csv` and `comparison_summary.json`
+- `compare_metadata.json`
+- `plots/risk_over_time.png` (when plotting is enabled)
+
+## Sweep report (produced by `pva sweep`)
+
+`pva sweep` creates a single output folder containing:
+
+- `points/<value>/` (standard per-run artefacts for each sweep point)
+- `sweep_summary.csv` and `sweep_summary.json`
+- `sweep_metadata.json`
+- `plots/quasi_extinction_probability_vs_param.png` (when plotting is enabled and values are numeric)
 
 ## Legacy config schema (supported)
 

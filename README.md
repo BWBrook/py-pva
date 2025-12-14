@@ -19,6 +19,7 @@ See `docs/roadmap.md` for current milestone scope (MVP → Beta).
 * Replicate simulations and quasi-extinction metrics
 * Risk-over-time summaries (`risk_by_generation.csv`)
 * Scenario comparison workflow (`pva compare`)
+* Parameter sweeps (`pva sweep`)
 * Summary tables and basic plots
 
 ## Quickstart (from source)

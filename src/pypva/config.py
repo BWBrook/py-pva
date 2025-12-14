@@ -162,14 +162,36 @@ class OutputsConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class ParameterUncertaintyConfig:
+    """Epistemic uncertainty (parameter uncertainty) configuration.
+
+    This is distinct from `simulation.env_noise`, which applies environmental noise
+    per time step. Parameter uncertainty represents uncertainty about the *mean*
+    vital rates and is sampled once per replicate.
+    """
+
+    enabled: bool = False
+    sd_survival: float = 0.0
+    sd_fertility: float = 0.0
+
+    def validate(self) -> None:
+        _require(self.sd_survival >= 0.0, "uncertainty: sd_survival must be >= 0")
+        _require(self.sd_fertility >= 0.0, "uncertainty: sd_fertility must be >= 0")
+
+
+@dataclass(frozen=True, slots=True)
 class PVAConfig:
     simulation: SimulationConfig
     model: ModelConfig
     outputs: OutputsConfig = dataclasses.field(default_factory=OutputsConfig)
+    uncertainty: ParameterUncertaintyConfig = dataclasses.field(
+        default_factory=ParameterUncertaintyConfig
+    )
 
     def validate(self) -> None:
         self.simulation.validate()
         self.model.validate()
+        self.uncertainty.validate()
 
     def resolved_seed(self) -> PVAConfig:
         """Return a copy of this config with an explicit seed set.
@@ -191,6 +213,7 @@ class PVAConfig:
                 "catastrophe": dataclasses.asdict(self.model.catastrophe),
             },
             "outputs": dataclasses.asdict(self.outputs),
+            "uncertainty": dataclasses.asdict(self.uncertainty),
         }
 
     def normalized_yaml(self) -> str:
@@ -225,7 +248,12 @@ def template_config() -> PVAConfig:
     )
     model = ModelConfig(vital_rates=vital, population=pop, catastrophe=CatastropheConfig())
     sim = SimulationConfig(time_steps=100, replicates=100, q_threshold=50, seed=12345)
-    return PVAConfig(simulation=sim, model=model, outputs=OutputsConfig(make_plots=True))
+    return PVAConfig(
+        simulation=sim,
+        model=model,
+        outputs=OutputsConfig(make_plots=True),
+        uncertainty=ParameterUncertaintyConfig(enabled=False, sd_survival=0.0, sd_fertility=0.0),
+    )
 
 
 def _from_legacy_dict(data: dict[str, Any]) -> PVAConfig:
@@ -290,7 +318,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
     if "simulation" not in data and "model" not in data:
         return _from_legacy_dict(data)
 
-    _require_keys(data, {"simulation", "model", "outputs"}, context="config")
+    _require_keys(data, {"simulation", "model", "outputs", "uncertainty"}, context="config")
 
     sim_raw = data.get("simulation", {})
     if not isinstance(sim_raw, dict):
@@ -389,10 +417,25 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
     _require_keys(outputs_raw, {"make_plots"}, context="outputs")
     outputs = OutputsConfig(make_plots=bool(outputs_raw.get("make_plots", True)))
 
+    uncertainty_raw = data.get("uncertainty", {})
+    if not isinstance(uncertainty_raw, dict):
+        raise ConfigError("uncertainty: expected a mapping")
+    _require_keys(
+        uncertainty_raw,
+        {"enabled", "sd_survival", "sd_fertility"},
+        context="uncertainty",
+    )
+    uncertainty = ParameterUncertaintyConfig(
+        enabled=bool(uncertainty_raw.get("enabled", False)),
+        sd_survival=float(uncertainty_raw.get("sd_survival", 0.0)),
+        sd_fertility=float(uncertainty_raw.get("sd_fertility", 0.0)),
+    )
+
     cfg = PVAConfig(
         simulation=sim,
         model=ModelConfig(vital_rates=vital, population=pop, catastrophe=cat),
         outputs=outputs,
+        uncertainty=uncertainty,
     )
     cfg.validate()
     return cfg

@@ -18,6 +18,7 @@ class SimulationResult:
     quasi_extinction_times: list[float]
     q_threshold: int
     replicate_seeds: list[int]
+    parameter_uncertainty_enabled: bool
 
     def summary_dict(self) -> dict[str, Any]:
         n_replicates = len(self.quasi_extinction_times)
@@ -33,6 +34,7 @@ class SimulationResult:
             "mean_time_to_quasi_extinction": mean_time,
             "median_time_to_quasi_extinction": median_time,
             "q_threshold": self.q_threshold,
+            "parameter_uncertainty_enabled": bool(self.parameter_uncertainty_enabled),
         }
 
 
@@ -67,7 +69,18 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
     quasi_extinction_times: list[float] = []
 
     for seed in replicate_seeds:
-        rng = np.random.default_rng(seed)
+        seed_seq_rep = np.random.SeedSequence(seed)
+        param_ss, process_ss = seed_seq_rep.spawn(2)
+        param_rng = np.random.default_rng(param_ss)
+        rng = np.random.default_rng(process_ss)
+
+        rep_vital_rates = vital_rates
+        if cfg.uncertainty.enabled:
+            rep_vital_rates = rep_vital_rates.apply_parameter_uncertainty(
+                param_rng,
+                sd_survival=float(cfg.uncertainty.sd_survival),
+                sd_fertility=float(cfg.uncertainty.sd_fertility),
+            )
         pop = Population(
             female=np.asarray(model.population.initial_females, dtype=int),
             male=np.asarray(model.population.initial_males, dtype=int),
@@ -90,7 +103,7 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
         extinct_at: float = np.inf
         for gen in range(1, cfg.simulation.time_steps + 1):
             pop.advance_generation(
-                vital_rates,
+                rep_vital_rates,
                 rng=rng,
                 catastrophe=catastrophe,
                 demo_noise=cfg.simulation.demo_noise,
@@ -121,4 +134,5 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
         quasi_extinction_times=quasi_extinction_times,
         q_threshold=cfg.simulation.q_threshold,
         replicate_seeds=replicate_seeds,
+        parameter_uncertainty_enabled=bool(cfg.uncertainty.enabled),
     )

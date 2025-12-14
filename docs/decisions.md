@@ -129,6 +129,47 @@ Add a new entry whenever you make a choice that meaningfully constrains future w
 
 **Rationale:** Provides a biologically interpretable alternative to “instant density-dependent mortality” while keeping deterministic, auditable behavior.
 
+## 2025-12-14 — Versioning policy for development vs release
+
+**Decision:** Use a PEP 440 development suffix on `main` when changes have not been tagged/published
+(e.g., `0.3.0.dev0`), and use dated changelog sections for milestone snapshots.
+
+**Rationale:** Avoids confusion where package version implies a released state while the changelog says “Unreleased”.
+It also makes PI review bundles clearly identifiable as development snapshots.
+
+## 2025-12-14 — Fair comparisons default for `pva compare` (common random numbers)
+
+**Decision:** `pva compare` defaults to **common random numbers**:
+
+* If `--seed` is provided, it is used for all scenarios.
+* Else, if all scenarios share the same configured seed, use that.
+* Else, derive a deterministic shared base seed from the configs (with seeds normalized) and use it for all scenarios.
+* Users can opt out with `--independent-seeds`.
+
+**Rationale:** Variance-reduced comparisons are more stable and decision-relevant; deterministic seed derivation preserves
+reproducibility even when configs disagree on seeds.
+
+## 2025-12-14 — Parameter uncertainty semantics (epistemic vs process)
+
+**Decision:** Add an `uncertainty` config section representing **parameter uncertainty** (epistemic uncertainty):
+
+* sampled once per replicate as multiplicative Normal noise on vital rates
+* held constant across time steps
+* implemented using a *separate RNG stream* derived from each replicate seed (so process-noise RNG draws remain aligned)
+
+**Rationale:** Separates parameter uncertainty from environmental stochasticity (`simulation.env_noise`), keeps runs
+deterministic, and preserves common random numbers for fair scenario comparisons.
+
+## 2025-12-14 — Parameter sweep workflow (`pva sweep`)
+
+**Decision:** Add a CLI command `pva sweep` that varies a single config field over a grid and writes one report folder:
+
+* per-point outputs under `points/<value>/` (standard artefacts)
+* `sweep_summary.csv` + `.json` and a plot of quasi-extinction probability vs parameter (numeric sweeps)
+
+**Rationale:** Parameter sensitivity screening is a core practitioner workflow; implementing it as a first-class CLI
+command keeps the workflow reproducible and shareable.
+
 ## Open decisions (to resolve later)
 
 * Config schema versioning strategy (how to migrate configs across versions)

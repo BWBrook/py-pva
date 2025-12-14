@@ -86,12 +86,35 @@ Important interpretation note:
 - Because replicates are padded with zeros after quasi-extinction, the fraction at/below threshold is typically
   a **non-decreasing** curve over time (replicates “stay” quasi-extinct once they cross the threshold).
 
+## Parameter uncertainty vs environmental stochasticity
+
+py-pva supports two distinct sources of variability:
+
+1. **Parameter uncertainty** (`uncertainty.*`): uncertainty about the *mean* vital rates.
+   - Sampled **once per replicate** and held constant across time steps.
+   - Useful for representing epistemic uncertainty (limited data, measurement error, model uncertainty).
+2. **Environmental stochasticity** (`simulation.env_noise`): time-varying environmental variation.
+   - Applied **each time step** to the vital rates using `model.vital_rates.env_sd_*`.
+   - Useful for representing inter-annual variation in survival/fecundity.
+
+These are not interchangeable and should be interpreted differently in decision contexts.
+
 ## Plots (`plots/`)
 
 If plotting is enabled, you will also see:
 
 - `plots/trajectories.png`: replicate trajectories in grey, mean trajectory in blue.
 - `plots/extinction_hist.png`: a histogram of **time to quasi-extinction** (or extinction when `q_threshold==0`).
+
+## Scenario comparisons (`pva compare`)
+
+`pva compare` runs multiple scenarios and writes one comparative report folder.
+
+Interpretation tip:
+
+- By default, `pva compare` uses **common random numbers** (a shared base seed across scenarios) to reduce Monte Carlo
+  noise in differences between scenarios. This makes comparisons more stable.
+- You can opt out and use independent seeds with `pva compare --independent-seeds`.
 
 ## Reproducibility (`run_metadata.json`)
 

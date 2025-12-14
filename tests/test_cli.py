@@ -223,3 +223,126 @@ def test_cli_compare_requires_overwrite_for_non_empty_output_dir(tmp_path, capsy
 
     captured = capsys.readouterr()
     assert "use --overwrite" in captured.err
+
+
+def test_cli_compare_defaults_to_common_seed(tmp_path) -> None:
+    cfg_a = tmp_path / "a.yaml"
+    cfg_b = tmp_path / "b.yaml"
+    _write_small_config(cfg_a)
+    _write_small_config(cfg_b)
+
+    # Ensure configs have different seeds; compare should still pick one common seed by default.
+    loaded_a = load_config(cfg_a)
+    loaded_a = dataclasses.replace(
+        loaded_a, simulation=dataclasses.replace(loaded_a.simulation, seed=123)
+    )
+    cfg_a.write_text(loaded_a.normalized_yaml(), encoding="utf-8")
+
+    loaded_b = load_config(cfg_b)
+    loaded_b = dataclasses.replace(
+        loaded_b, simulation=dataclasses.replace(loaded_b.simulation, seed=999)
+    )
+    cfg_b.write_text(loaded_b.normalized_yaml(), encoding="utf-8")
+
+    out_dir = tmp_path / "compare_out"
+    cli.main(["compare", str(cfg_a), str(cfg_b), "--out", str(out_dir)])
+
+    meta = json.loads((out_dir / "compare_metadata.json").read_text(encoding="utf-8"))
+    assert meta["seed_strategy"] in {"derived_common_seed", "config_seed_common", "cli_override"}
+    assert isinstance(meta["common_base_seed"], int)
+    common = int(meta["common_base_seed"])
+
+    a_meta = json.loads(
+        (out_dir / "scenarios" / "a" / "run_metadata.json").read_text(encoding="utf-8")
+    )
+    b_meta = json.loads(
+        (out_dir / "scenarios" / "b" / "run_metadata.json").read_text(encoding="utf-8")
+    )
+    assert int(a_meta["base_seed"]) == common
+    assert int(b_meta["base_seed"]) == common
+
+
+def test_cli_sweep_creates_report(tmp_path) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+
+    out_dir = tmp_path / "sweep_out"
+    cli.main(
+        [
+            "sweep",
+            str(cfg_path),
+            "--out",
+            str(out_dir),
+            "--param",
+            "simulation.q_threshold",
+            "--values",
+            "0",
+            "25",
+            "--no-plots",
+        ]
+    )
+
+    assert (out_dir / "sweep_summary.csv").exists()
+    assert (out_dir / "sweep_summary.json").exists()
+    assert (out_dir / "sweep_metadata.json").exists()
+    assert (out_dir / "points").exists()
+
+
+def test_parameter_uncertainty_varies_between_replicates_but_is_reproducible(tmp_path) -> None:
+    import csv
+
+    cfg_path = tmp_path / "config.yaml"
+    cfg = {
+        "simulation": {
+            "time_steps": 1,
+            "replicates": 3,
+            "q_threshold": 0,
+            "demo_noise": False,
+            "env_noise": False,
+            "seed": 123,
+        },
+        "model": {
+            "vital_rates": {
+                "female_survival": [1.0, 1.0],
+                "male_survival": [1.0, 1.0],
+                "female_fertility": [0.0, 1.0],
+                "male_fertility": [0.0, 0.0],
+                "env_sd_survival": 0.0,
+                "env_sd_fertility": 0.0,
+            },
+            "population": {
+                "initial_females": [0, 100],
+                "initial_males": [0, 100],
+                "carrying_capacity": None,
+                "density_dependence": "posthoc_cap",
+                "reproduction_age": 1,
+                "male_birth_prop": 0.5,
+            },
+            "catastrophe": {"probability": 0.0, "mortality_rate": 0.0},
+        },
+        "outputs": {"make_plots": False},
+        "uncertainty": {"enabled": True, "sd_survival": 0.0, "sd_fertility": 0.5},
+    }
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    out_a = tmp_path / "out_a"
+    out_b = tmp_path / "out_b"
+
+    cli.main(["run", str(cfg_path), "--out", str(out_a), "--no-plots"])
+    cli.main(["run", str(cfg_path), "--out", str(out_b), "--no-plots"])
+
+    # Reproducibility: identical outputs for same config+seed.
+    assert (out_a / "trajectories.csv").read_bytes() == (out_b / "trajectories.csv").read_bytes()
+
+    # Parameter uncertainty: trajectories should differ between replicates
+    # even with demo/env noise off.
+    totals_by_rep: dict[int, int] = {}
+    with (out_a / "trajectories.csv").open("r", encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            if int(row["generation"]) != 1:
+                continue
+            totals_by_rep[int(row["replicate"])] = int(row["total"])
+
+    assert len(totals_by_rep) == 3
+    assert len(set(totals_by_rep.values())) > 1

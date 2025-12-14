@@ -92,6 +92,25 @@ def test_carrying_capacity_bounds_total_with_noise() -> None:
         assert pop.female.sum() + pop.male.sum() <= 50
 
 
+def test_births_cap_still_enforces_k_when_initial_above_k() -> None:
+    """If already above K, births_cap falls back to post-hoc thinning to enforce the bound."""
+    rng = np.random.default_rng(123)
+    initial_females = np.array([100])
+    initial_males = np.array([100])
+    survival = np.array([1.0])
+    fertility = np.array([0.0])
+    vr = VitalRates(survival, survival, fertility, fertility)
+
+    pop = Population(
+        initial_females.copy(),
+        initial_males.copy(),
+        carrying_capacity=50,
+        density_dependence="births_cap",
+    )
+    pop.advance_generation(vr, rng=rng, catastrophe=None, demo_noise=False, env_noise=False)
+    assert pop.female.sum() + pop.male.sum() == 50
+
+
 def test_density_dependence_births_cap_differs_from_posthoc_cap() -> None:
     """Birth-limited K should preserve survivors rather than thinning across all ages."""
     rng = np.random.default_rng(123)
@@ -130,6 +149,47 @@ def test_density_dependence_births_cap_differs_from_posthoc_cap() -> None:
     assert births_cap.male[1] == 10
     assert births_cap.female[0] == 0
     assert births_cap.male[0] == 0
+
+
+def test_deterministic_matrix_equivalence_two_sex_two_age() -> None:
+    """Deterministic update matches an explicit (toy) projection matrix."""
+    rng = np.random.default_rng(123)
+
+    # Two age classes: 0 juvenile, 1 adult (plus-group). This configuration yields
+    # integer arithmetic so rounding does not obscure equivalence.
+    initial_females = np.array([0, 10])
+    initial_males = np.array([0, 10])
+    survival = np.array([1.0, 1.0])
+    fertility = np.array([0.0, 2.0])
+    vr = VitalRates(survival, survival, fertility, fertility)
+
+    pop = Population(
+        initial_females.copy(),
+        initial_males.copy(),
+        carrying_capacity=None,
+        reproduction_age=1,
+        male_birth_prop=0.5,
+    )
+
+    # State vector: [f0, f1, m0, m1]
+    x = np.array([0, 10, 0, 10], dtype=float)
+    A = np.array(
+        [
+            [0.0, 1.0, 0.0, 0.0],  # f0' = 0.5*2 * f1 = 1 * f1
+            [1.0, 1.0, 0.0, 0.0],  # f1' = f0 + f1 (plus-group)
+            [0.0, 1.0, 0.0, 0.0],  # m0' = 0.5*2 * f1 = 1 * f1
+            [0.0, 0.0, 1.0, 1.0],  # m1' = m0 + m1 (plus-group)
+        ]
+    )
+
+    pop.advance_generation(vr, rng=rng, catastrophe=None, demo_noise=False, env_noise=False)
+    x_next = A @ x
+
+    got = np.array(
+        [pop.female[0], pop.female[1], pop.male[0], pop.male[1]],
+        dtype=float,
+    )
+    assert np.allclose(got, x_next)
 
 
 def test_parse_args_yaml(tmp_path) -> None:
