@@ -65,6 +65,8 @@ class PVAResult:
     summary: dict[str, Any]
     metadata: RunMetadata
     patch_trajectories: list[pd.DataFrame] | None = None
+    genetics_trajectories: list[pd.DataFrame] | None = None
+    patch_genetics_trajectories: list[pd.DataFrame] | None = None
     action_events: list[dict[str, Any]] = field(default_factory=list)
     catastrophe_events: list[dict[str, Any]] = field(default_factory=list)
 

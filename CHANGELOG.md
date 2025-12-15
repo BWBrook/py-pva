@@ -17,6 +17,10 @@ breaking changes as the API stabilizes).
   - scheduled and trigger-based actions
   - action types: harvest, supplementation, translocation/reintroduction
   - `interventions_applied.csv` (event log)
+- Optional genetics proxy module (`model.genetics`, schema v9) with standardized outputs:
+  - `genetics_trajectories.csv` / `genetics_by_generation.csv` (and metapop patch variants)
+  - genetics plots (`plots/genetics_over_time.png`, `plots/patch_genetics_over_time.png`)
+  - optional inbreeding depression and genetic rescue via introductions/translocations
 - New CLI command `pva migrate` to rewrite legacy/current configs into the current schema (adds `schema_version`).
 - Optional parameter uncertainty (`uncertainty.*`) sampled once per replicate, distinct from environmental noise.
 - `pva compare` fair-comparison default (common random numbers) with deterministic seed derivation and `--independent-seeds`.

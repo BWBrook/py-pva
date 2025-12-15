@@ -9,10 +9,12 @@ import numpy as np
 from .config import (
     ActionConfig,
     ActionTriggerConfig,
+    GeneticsSourceConfig,
     HarvestActionConfig,
     SupplementationActionConfig,
     TranslocationActionConfig,
 )
+from .genetics import GeneticsState
 from .model.population import Population
 from .model.sampling import deterministic_multinomial
 
@@ -190,6 +192,8 @@ class ActionRunner:
         time_step: int,
         rng: np.random.Generator,
         demo_noise: bool,
+        genetics: GeneticsState | None = None,
+        external_source: GeneticsSourceConfig | None = None,
     ) -> list[dict[str, Any]]:
         events: list[dict[str, Any]] = []
         for a in self.actions:
@@ -257,6 +261,17 @@ class ActionRunner:
                     if a.male_by_class is None
                     else np.asarray(a.male_by_class, dtype=int)
                 )
+                if genetics is not None:
+                    src = (
+                        a.source_genetics
+                        if a.source_genetics is not None
+                        else (external_source or GeneticsSourceConfig())
+                    )
+                    genetics.mix_incoming(
+                        current_census=pop.total_population(),
+                        incoming_census=int(add_f.sum() + add_m.sum()),
+                        source=src,
+                    )
                 pop.female = pop.female + add_f
                 pop.male = pop.male + add_m
                 events.append(
@@ -289,6 +304,8 @@ class ActionRunner:
         time_step: int,
         rng: np.random.Generator,
         demo_noise: bool,
+        genetics: list[GeneticsState] | None = None,
+        external_source: GeneticsSourceConfig | None = None,
     ) -> list[dict[str, Any]]:
         if self.patch_index is None:
             raise ValueError("patch_index is required for metapop action application")
@@ -372,6 +389,17 @@ class ActionRunner:
                         if a.male_by_class is None
                         else np.asarray(a.male_by_class, dtype=int)
                     )
+                    if genetics is not None:
+                        src = (
+                            a.source_genetics
+                            if a.source_genetics is not None
+                            else (external_source or GeneticsSourceConfig())
+                        )
+                        genetics[idx].mix_incoming(
+                            current_census=pops[idx].total_population(),
+                            incoming_census=int(add_f.sum() + add_m.sum()),
+                            source=src,
+                        )
                     pops[idx].female = pops[idx].female + add_f
                     pops[idx].male = pops[idx].male + add_m
                     events.append(
@@ -422,6 +450,28 @@ class ActionRunner:
                         moved_m = np.minimum(req_m, avail_m)
                         pops[from_idx].female = pops[from_idx].female - moved_f
                         pops[from_idx].male = pops[from_idx].male - moved_m
+
+                    if genetics is not None:
+                        if m.from_patch is not None:
+                            assert self.patch_index is not None
+                            from_idx2 = int(self.patch_index[m.from_patch])
+                            src = GeneticsSourceConfig(
+                                inbreeding_coefficient=float(
+                                    genetics[from_idx2].inbreeding_coefficient
+                                ),
+                                gene_diversity=float(genetics[from_idx2].gene_diversity),
+                            )
+                        else:
+                            src = (
+                                m.source_genetics
+                                if m.source_genetics is not None
+                                else (external_source or GeneticsSourceConfig())
+                            )
+                        genetics[to_idx].mix_incoming(
+                            current_census=pops[to_idx].total_population(),
+                            incoming_census=int(moved_f.sum() + moved_m.sum()),
+                            source=src,
+                        )
 
                     pops[to_idx].female = pops[to_idx].female + moved_f
                     pops[to_idx].male = pops[to_idx].male + moved_m

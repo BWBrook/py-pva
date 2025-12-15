@@ -483,3 +483,55 @@ Translocation policy:
 
 **Rationale:** This is the minimum viable Vortex-class workflow: interventions must be reproducible, auditable, and easy
 to interpret offline without reading code or reconstructing action timing by hand.
+
+## 2025-12-15 — Genetics proxy module (schema v9) + inbreeding depression
+
+**Decision:** Implement genetics as an **optional, proxy-based module** suitable for matrix PVA workflows (not a full
+population genetics model).
+
+When `model.genetics.enabled: true`, the engine tracks per replicate (and per patch in metapopulation runs):
+
+- `inbreeding_coefficient` (`F` proxy; 0..1)
+- `gene_diversity` (`H` proxy; 0..1; expected heterozygosity relative to baseline)
+- `ne_proxy` (integer effective size proxy used for drift)
+
+**Drift model (deterministic, given census):**
+
+- `Ne_proxy = floor(ne_n_ratio * harmonic_mean(N over ne_window time steps))`
+- `F_{t+1} = F_t + (1 - F_t) / (2 * Ne_proxy)`
+- `H_{t+1} = H_t * (1 - 1 / (2 * Ne_proxy))`
+
+**Mixing / gene flow (proxy):**
+
+- Introductions and immigration mix genetics via **census-weighted averages** of the source and recipient values.
+- Metapopulation dispersal also mixes patch genetics via the realized (seeded) dispersal flows.
+
+**Extinction/empty-pop handling (stability):**
+
+- When census is `0`, set `F=1.0`, `H=0.0`, and `Ne_proxy=0` to avoid NaNs/Infs in outputs.
+- When recolonization occurs (census transitions `0 -> >0`), reset the `Ne` window to avoid a history dominated by
+  zeros.
+
+**Inbreeding depression:**
+
+- Implemented as multiplicative fitness penalties based on current `F`:
+  - survival multiplier for selected classes: `exp(-B_s * F)`
+  - fertility multiplier for selected classes: `exp(-B_f * F)` where `B_f = B_s * b_on_fertility`
+- `model.genetics.inbreeding_depression.enabled` requires `model.genetics.enabled` (explicit, no silent “half-on” mode).
+
+**Genetic rescue via actions:**
+
+- `supplementation.source_genetics` and external translocation (`from_patch: null`) allow specifying a source genetics
+  state.
+- Patch-to-patch translocation uses the donor patch genetics state automatically.
+- Specifying `source_genetics` requires `model.genetics.enabled`.
+
+**Standard outputs (when genetics enabled):**
+
+- `genetics_trajectories.csv`, `genetics_by_generation.csv`, `plots/genetics_over_time.png`
+- metapop only: `patch_genetics_trajectories.csv`, `patch_genetics_by_generation.csv`,
+  `plots/patch_genetics_over_time.png`
+
+**Rationale:** Practitioners need a credible, deterministic “genetics risk signal” (and genetic rescue workflow) without
+adding an individual-based engine or allele-frequency machinery. The proxy approach supports triage, sensitivity, and
+management planning while keeping the core simulation reproducible and offline-first.

@@ -95,9 +95,9 @@ The long-run goal is a credible open-source replacement for mainstream PVA workf
 
 ## Genetics (optional module, off by default) (0.7.x line)
 
-- [ ] **WP-050**: Genetics module v1 (track heterozygosity/gene diversity + inbreeding coefficient proxy)
-- [ ] **WP-051**: Inbreeding depression v1 (configurable effect on juvenile survival and/or reproduction)
-- [ ] **WP-052**: Genetic management actions (genetic rescue via introductions; report genetic metrics)
+- [x] **WP-050**: Genetics module v1 (track heterozygosity/gene diversity + inbreeding coefficient proxy)
+- [x] **WP-051**: Inbreeding depression v1 (configurable effect on juvenile survival and/or reproduction)
+- [x] **WP-052**: Genetic management actions (genetic rescue via introductions; report genetic metrics)
 
 ## Data + estimation helpers (0.8.x line)
 

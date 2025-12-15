@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from .config import PVAConfig, QuasiExtinctionConfig
+from .genetics import GeneticsState
 from .model.catastrophe import CatastropheEngine
 from .model.population import Population
 from .model.sampling import deterministic_multinomial
@@ -16,8 +17,10 @@ from .uncertainty import apply_capacity_multiplier, sample_multiplier
 @dataclass(frozen=True, slots=True)
 class SimulationResult:
     trajectories: list[pd.DataFrame]
+    genetics_trajectories: list[pd.DataFrame] | None
     patch_trajectories: list[pd.DataFrame] | None
     patch_names: list[str] | None
+    patch_genetics_trajectories: list[pd.DataFrame] | None
     quasi_extinction_times: list[float]
     quasi_extinction: QuasiExtinctionConfig
     replicate_seeds: list[int]
@@ -54,6 +57,7 @@ class SimulationResult:
             "demo_noise_enabled": bool(self.demo_noise_enabled),
             "env_noise_enabled": bool(self.env_noise_enabled),
             "metapopulation_enabled": bool(self.patch_trajectories is not None),
+            "genetics_enabled": bool(self.genetics_trajectories is not None),
             "parameter_uncertainty": self.parameter_uncertainty,
             "parameter_uncertainty_enabled": bool(self.parameter_uncertainty.get("enabled", False)),
             "time_step_unit": str(self.time_step_unit),
@@ -143,6 +147,26 @@ class SimulationResult:
                 else float("nan"),
             }
 
+        if self.genetics_trajectories is not None:
+            f_end: list[float] = []
+            gd_end: list[float] = []
+            ne_end: list[float] = []
+            for df in self.genetics_trajectories:
+                if df.empty:
+                    continue
+                f_end.append(float(df.iloc[-1]["inbreeding_coefficient"]))
+                gd_end.append(float(df.iloc[-1]["gene_diversity"]))
+                if "ne_proxy" in df.columns:
+                    ne_end.append(float(df.iloc[-1]["ne_proxy"]))
+
+            payload["genetics"] = {
+                "mean_inbreeding_coefficient_by_end": float(np.mean(f_end))
+                if f_end
+                else float("nan"),
+                "mean_gene_diversity_by_end": float(np.mean(gd_end)) if gd_end else float("nan"),
+                "mean_ne_proxy_by_end": float(np.mean(ne_end)) if ne_end else float("nan"),
+            }
+
         return payload
 
 
@@ -154,18 +178,20 @@ def _apply_metapop_dispersal(
     rng: np.random.Generator,
     demo_noise: bool,
     enabled: list[bool] | None = None,
-) -> None:
+    return_contributions: bool = False,
+) -> np.ndarray | None:
     """Apply dispersal in-place across patches.
 
     `destination_matrix` is row-stochastic: `destination_matrix[origin, dest]`.
     """
     n_patches = len(pops)
     if n_patches <= 0:
-        return
+        return None
     classes = int(pops[0].female.shape[0])
 
     new_f = [np.zeros(classes, dtype=int) for _ in range(n_patches)]
     new_m = [np.zeros(classes, dtype=int) for _ in range(n_patches)]
+    contrib = np.zeros((n_patches, n_patches), dtype=int) if bool(return_contributions) else None
 
     if enabled is None:
         enabled = [True] * n_patches
@@ -192,6 +218,8 @@ def _apply_metapop_dispersal(
                     migrants = int(alloc[1])
 
                 out[origin_idx][c] += stay
+                if contrib is not None:
+                    contrib[origin_idx, origin_idx] += int(stay)
                 if migrants <= 0:
                     continue
 
@@ -200,6 +228,8 @@ def _apply_metapop_dispersal(
                 if s <= 0.0:
                     # No valid destinations available; migrants remain in the origin patch.
                     out[origin_idx][c] += migrants
+                    if contrib is not None:
+                        contrib[origin_idx, origin_idx] += int(migrants)
                     continue
                 probs = probs / s
                 if demo_noise:
@@ -209,10 +239,13 @@ def _apply_metapop_dispersal(
 
                 for dest_idx in range(n_patches):
                     out[dest_idx][c] += int(moved[dest_idx])
+                    if contrib is not None:
+                        contrib[origin_idx, dest_idx] += int(moved[dest_idx])
 
     for i, pop in enumerate(pops):
         pop.female = new_f[i]
         pop.male = new_m[i]
+    return contrib
 
 
 def run_simulation(config: PVAConfig) -> SimulationResult:
@@ -232,8 +265,12 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
     replicate_seeds = [int(ss.generate_state(1, dtype=np.uint32)[0]) for ss in children]
 
     trajectories: list[pd.DataFrame] = []
+    genetics_trajectories: list[pd.DataFrame] | None = [] if model.genetics.enabled else None
     patch_trajectories: list[pd.DataFrame] | None = [] if model.metapopulation is not None else None
     quasi_extinction_times: list[float] = []
+    patch_genetics_trajectories: list[pd.DataFrame] | None = (
+        [] if (model.genetics.enabled and model.metapopulation is not None) else None
+    )
     action_events: list[dict[str, Any]] = []
     catastrophe_events: list[dict[str, Any]] = []
 
@@ -299,6 +336,12 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                 male_birth_prop=float(model.population.male_birth_prop),
             )
 
+            genetics_state = (
+                GeneticsState.from_config(model.genetics, initial_census=pop.total_population())
+                if model.genetics.enabled
+                else None
+            )
+
             runner = ActionRunner(actions=list(model.actions))
             cat_engine = CatastropheEngine.from_config(model.catastrophe, patch_names=["single"])
             action_events.extend(
@@ -308,10 +351,13 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                     time_step=0,
                     rng=action_rng,
                     demo_noise=cfg.simulation.demo_noise,
+                    genetics=genetics_state,
+                    external_source=model.genetics.external_source,
                 )
             )
 
             records: list[dict[str, int]] = []
+            gen_records: list[dict[str, object]] = []
             records.append(
                 {
                     "generation": 0,
@@ -320,6 +366,15 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                     "total": pop.total_population(),
                 }
             )
+            if genetics_state is not None:
+                gen_records.append(
+                    {
+                        "generation": 0,
+                        "inbreeding_coefficient": float(genetics_state.inbreeding_coefficient),
+                        "gene_diversity": float(genetics_state.gene_diversity),
+                        "ne_proxy": int(genetics_state.last_ne),
+                    }
+                )
 
             extinct_at: float = (
                 0.0 if pop.is_quasi_extinct(cfg.simulation.quasi_extinction) else np.inf
@@ -354,12 +409,28 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                             time_step=gen,
                             rng=action_rng,
                             demo_noise=cfg.simulation.demo_noise,
+                            genetics=genetics_state,
+                            external_source=model.genetics.external_source,
                         )
                     )
                     eff_vital = rep_vital_rates.apply_parameter_uncertainty(
                         survival_multiplier=trend_surv * float(cat_surv[0]),
                         fertility_multiplier=trend_fert * float(cat_fert[0]),
                     )
+                    if (
+                        genetics_state is not None
+                        and model.genetics.inbreeding_depression.enabled
+                        and float(genetics_state.inbreeding_coefficient) > 0.0
+                    ):
+                        g_surv, g_fert = genetics_state.inbreeding_depression_multipliers(
+                            model.genetics.inbreeding_depression,
+                            classes=int(eff_vital.classes),
+                        )
+                        eff_vital = eff_vital.apply_multipliers(
+                            survival_multipliers=g_surv,
+                            fertility_multipliers=g_fert,
+                            keep_env_sd=True,
+                        )
                     pop.advance_generation(
                         eff_vital,
                         rng=demo_rng,
@@ -392,6 +463,18 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                             "total": int(total_size),
                         }
                     )
+                    if genetics_state is not None:
+                        genetics_state.drift_step(census=int(total_size))
+                        gen_records.append(
+                            {
+                                "generation": gen,
+                                "inbreeding_coefficient": float(
+                                    genetics_state.inbreeding_coefficient
+                                ),
+                                "gene_diversity": float(genetics_state.gene_diversity),
+                                "ne_proxy": int(genetics_state.last_ne),
+                            }
+                        )
                     if pop.is_quasi_extinct(cfg.simulation.quasi_extinction):
                         extinct_at = float(gen)
                         break
@@ -399,8 +482,19 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
             if extinct_at < np.inf and extinct_at < cfg.simulation.time_steps:
                 for gen2 in range(int(extinct_at) + 1, cfg.simulation.time_steps + 1):
                     records.append({"generation": gen2, "female": 0, "male": 0, "total": 0})
+                    if genetics_state is not None:
+                        gen_records.append(
+                            {
+                                "generation": gen2,
+                                "inbreeding_coefficient": 1.0,
+                                "gene_diversity": 0.0,
+                                "ne_proxy": 0,
+                            }
+                        )
 
             trajectories.append(pd.DataFrame.from_records(records))
+            if genetics_trajectories is not None:
+                genetics_trajectories.append(pd.DataFrame.from_records(gen_records))
             quasi_extinction_times.append(extinct_at)
             continue
 
@@ -451,6 +545,17 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                 pops[idx].female[:] = 0
                 pops[idx].male[:] = 0
 
+        genetics_states = (
+            [
+                GeneticsState.from_config(
+                    model.genetics, initial_census=pops[idx].total_population()
+                )
+                for idx in range(len(patches))
+            ]
+            if model.genetics.enabled
+            else None
+        )
+
         action_events.extend(
             runner.apply_metapop(
                 pops,
@@ -459,6 +564,8 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                 time_step=0,
                 rng=action_rng,
                 demo_noise=cfg.simulation.demo_noise,
+                genetics=genetics_states,
+                external_source=model.genetics.external_source,
             )
         )
 
@@ -469,6 +576,8 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
         # Record generation 0.
         meta_records: list[dict[str, int]] = []
         meta_patch_records: list[dict[str, object]] = []
+        meta_gen_records: list[dict[str, object]] = []
+        meta_patch_gen_records: list[dict[str, object]] = []
         for idx, p in enumerate(patches):
             cap = pops[idx].carrying_capacity
             meta_patch_records.append(
@@ -482,6 +591,18 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                     "total": pops[idx].total_population(),
                 }
             )
+            if genetics_states is not None:
+                meta_patch_gen_records.append(
+                    {
+                        "generation": 0,
+                        "patch": p.name,
+                        "inbreeding_coefficient": float(
+                            genetics_states[idx].inbreeding_coefficient
+                        ),
+                        "gene_diversity": float(genetics_states[idx].gene_diversity),
+                        "ne_proxy": int(genetics_states[idx].last_ne),
+                    }
+                )
 
         total_f = sum(int(pop.female.sum()) for pop in pops)
         total_m = sum(int(pop.male.sum()) for pop in pops)
@@ -489,6 +610,39 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
         meta_records.append(
             {"generation": 0, "female": total_f, "male": total_m, "total": int(total)}
         )
+        if genetics_states is not None:
+            if int(total) > 0:
+                f0 = float(
+                    sum(
+                        pops[idx].total_population()
+                        * float(genetics_states[idx].inbreeding_coefficient)
+                        for idx in range(len(pops))
+                    )
+                ) / float(total)
+                gd0 = float(
+                    sum(
+                        pops[idx].total_population() * float(genetics_states[idx].gene_diversity)
+                        for idx in range(len(pops))
+                    )
+                ) / float(total)
+                ne0 = float(
+                    sum(
+                        pops[idx].total_population() * float(genetics_states[idx].last_ne)
+                        for idx in range(len(pops))
+                    )
+                ) / float(total)
+            else:
+                f0 = 1.0
+                gd0 = 0.0
+                ne0 = 0.0
+            meta_gen_records.append(
+                {
+                    "generation": 0,
+                    "inbreeding_coefficient": float(f0),
+                    "gene_diversity": float(gd0),
+                    "ne_proxy": round(ne0),
+                }
+            )
 
         rho = float(meta.env_correlation)
         rho_resid = float(np.sqrt(max(0.0, 1.0 - rho * rho)))
@@ -559,6 +713,8 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                         time_step=gen,
                         rng=action_rng,
                         demo_noise=cfg.simulation.demo_noise,
+                        genetics=genetics_states,
+                        external_source=model.genetics.external_source,
                     )
                 )
 
@@ -583,6 +739,17 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
 
                     surv_mult = env_surv_mult[idx] * (trend_surv * float(cat_surv[idx]))
                     fert_mult = env_fert_mult[idx] * (trend_fert * float(cat_fert[idx]))
+                    if (
+                        genetics_states is not None
+                        and model.genetics.inbreeding_depression.enabled
+                        and float(genetics_states[idx].inbreeding_coefficient) > 0.0
+                    ):
+                        g_surv, g_fert = genetics_states[idx].inbreeding_depression_multipliers(
+                            model.genetics.inbreeding_depression,
+                            classes=int(classes),
+                        )
+                        surv_mult = surv_mult * g_surv
+                        fert_mult = fert_mult * g_fert
                     eff = rep_vital_rates.apply_multipliers(
                         survival_multipliers=surv_mult,
                         fertility_multipliers=fert_mult,
@@ -610,14 +777,31 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                                 pops[idx].female[i] = round(float(pops[idx].female[i]) * sf)
                                 pops[idx].male[i] = round(float(pops[idx].male[i]) * sf)
 
-                _apply_metapop_dispersal(
+                contrib = _apply_metapop_dispersal(
                     pops,
                     emigration_rate_by_class=emigration,
                     destination_matrix=dest,
                     rng=demo_rng,
                     demo_noise=cfg.simulation.demo_noise,
                     enabled=enabled_state,
+                    return_contributions=genetics_states is not None,
                 )
+                if genetics_states is not None and contrib is not None:
+                    old_f = [float(s.inbreeding_coefficient) for s in genetics_states]
+                    old_gd = [float(s.gene_diversity) for s in genetics_states]
+                    for dest_idx in range(len(genetics_states)):
+                        col = contrib[:, dest_idx]
+                        total_in = int(col.sum())
+                        if total_in <= 0:
+                            continue
+                        f_mix = float(
+                            sum(int(col[i]) * float(old_f[i]) for i in range(len(old_f)))
+                        ) / float(total_in)
+                        gd_mix = float(
+                            sum(int(col[i]) * float(old_gd[i]) for i in range(len(old_gd)))
+                        ) / float(total_in)
+                        genetics_states[dest_idx].inbreeding_coefficient = min(1.0, max(0.0, f_mix))
+                        genetics_states[dest_idx].gene_diversity = min(1.0, max(0.0, gd_mix))
                 for pop in pops:
                     pop.enforce_carrying_capacity(
                         rng=demo_rng, demo_noise=cfg.simulation.demo_noise
@@ -643,6 +827,19 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                             "total": int(f + m),
                         }
                     )
+                    if genetics_states is not None:
+                        genetics_states[idx].drift_step(census=int(f + m))
+                        meta_patch_gen_records.append(
+                            {
+                                "generation": gen,
+                                "patch": p.name,
+                                "inbreeding_coefficient": float(
+                                    genetics_states[idx].inbreeding_coefficient
+                                ),
+                                "gene_diversity": float(genetics_states[idx].gene_diversity),
+                                "ne_proxy": int(genetics_states[idx].last_ne),
+                            }
+                        )
                 total = total_f + total_m
                 meta_records.append(
                     {
@@ -652,6 +849,40 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                         "total": int(total),
                     }
                 )
+                if genetics_states is not None:
+                    if int(total) > 0:
+                        f_mix = float(
+                            sum(
+                                pops[idx].total_population()
+                                * float(genetics_states[idx].inbreeding_coefficient)
+                                for idx in range(len(pops))
+                            )
+                        ) / float(total)
+                        gd_mix = float(
+                            sum(
+                                pops[idx].total_population()
+                                * float(genetics_states[idx].gene_diversity)
+                                for idx in range(len(pops))
+                            )
+                        ) / float(total)
+                        ne_mix = float(
+                            sum(
+                                pops[idx].total_population() * float(genetics_states[idx].last_ne)
+                                for idx in range(len(pops))
+                            )
+                        ) / float(total)
+                    else:
+                        f_mix = 1.0
+                        gd_mix = 0.0
+                        ne_mix = 0.0
+                    meta_gen_records.append(
+                        {
+                            "generation": gen,
+                            "inbreeding_coefficient": float(f_mix),
+                            "gene_diversity": float(gd_mix),
+                            "ne_proxy": round(ne_mix),
+                        }
+                    )
 
                 if cfg.simulation.quasi_extinction.is_met(female=total_f, male=total_m):
                     extinct_at = float(gen)
@@ -691,11 +922,34 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                             "total": 0,
                         }
                     )
+                    if genetics_states is not None:
+                        meta_patch_gen_records.append(
+                            {
+                                "generation": gen2,
+                                "patch": p.name,
+                                "inbreeding_coefficient": 1.0,
+                                "gene_diversity": 0.0,
+                                "ne_proxy": 0,
+                            }
+                        )
                 meta_records.append({"generation": gen2, "female": 0, "male": 0, "total": 0})
+                if genetics_states is not None:
+                    meta_gen_records.append(
+                        {
+                            "generation": gen2,
+                            "inbreeding_coefficient": 1.0,
+                            "gene_diversity": 0.0,
+                            "ne_proxy": 0,
+                        }
+                    )
 
         trajectories.append(pd.DataFrame.from_records(meta_records))
+        if genetics_trajectories is not None:
+            genetics_trajectories.append(pd.DataFrame.from_records(meta_gen_records))
         assert patch_trajectories is not None
         patch_trajectories.append(pd.DataFrame.from_records(meta_patch_records))
+        if patch_genetics_trajectories is not None:
+            patch_genetics_trajectories.append(pd.DataFrame.from_records(meta_patch_gen_records))
         quasi_extinction_times.append(extinct_at)
 
     def _stats(values: list[float]) -> dict[str, float]:
@@ -752,8 +1006,10 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
 
     return SimulationResult(
         trajectories=trajectories,
+        genetics_trajectories=genetics_trajectories,
         patch_trajectories=patch_trajectories,
         patch_names=patch_names,
+        patch_genetics_trajectories=patch_genetics_trajectories,
         quasi_extinction_times=quasi_extinction_times,
         quasi_extinction=cfg.simulation.quasi_extinction,
         replicate_seeds=replicate_seeds,

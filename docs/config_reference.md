@@ -71,8 +71,8 @@ uncertainty:
 
 Notes:
 
-- The current schema is `8`.
-- Schema `1`–`7` configs are still accepted and will be migrated to schema `8`
+- The current schema is `9`.
+- Schema `1`–`8` configs are still accepted and will be migrated to schema `9`
   during loading and by `pva migrate`.
 
 To rewrite an older config into the current schema (including filling default sections/fields), use:
@@ -338,6 +338,73 @@ model:
       steps:
         - time_step: 50
           multiplier: 0.5
+```
+
+### `model.genetics` (optional; schema v9+)
+
+Optional genetics proxy module (off by default).
+
+This module is **proxy-based** (matrix-model friendly). It tracks:
+
+- `inbreeding_coefficient` (`F` proxy, 0..1)
+- `gene_diversity` (`H` proxy, 0..1; expected heterozygosity relative to a baseline)
+
+The drift update uses an effective-size proxy `Ne` derived from census size:
+
+- `Ne_proxy = floor(ne_n_ratio * harmonic_mean(N over the last ne_window time steps))`
+- `F_{t+1} = F_t + (1 - F_t) / (2 * Ne_proxy)`
+- `H_{t+1} = H_t * (1 - 1 / (2 * Ne_proxy))`
+
+Notes:
+
+- When a population census size is `0`, outputs are kept stable (no NaNs) by setting
+  `F=1.0`, `H=0.0`, and `ne_proxy=0` until recolonization/rescue occurs.
+- Introductions (supplementation / external translocation) mix genetics via weighted averages
+  by the number of incoming individuals.
+
+Fields:
+
+- `enabled` (bool, default: false): enable genetics tracking + outputs
+- `initial_inbreeding_coefficient` (float, default: 0.0): in `[0, 1]`
+- `initial_gene_diversity` (float | null, default: null): if null, defaults to `1 - initial_inbreeding_coefficient`
+- `ne_n_ratio` (float, default: 1.0): in `(0, 1]`; effective-to-census ratio
+- `ne_window` (int, default: 1): `>= 1`; window size for harmonic mean `Ne` proxy
+- `external_source` (mapping, default: `{inbreeding_coefficient: 0.0, gene_diversity: 1.0}`):
+  genetics state used when an action draws from an external source (unless overridden)
+- `inbreeding_depression` (mapping): optional fitness penalties (see below)
+
+#### `model.genetics.inbreeding_depression`
+
+Applies multiplicative penalties based on current `F`:
+
+- survival multiplier (selected classes): `exp(-B_s * F)`
+- fertility multiplier (selected classes): `exp(-B_f * F)`, where `B_f = B_s * b_on_fertility`
+
+Fields:
+
+- `enabled` (bool, default: false)
+- `lethal_equivalents_survival` (float, default: 0.0): `B_s`, must be `>= 0`
+- `b_on_fertility` (float, default: 0.0): scales survival LE onto fertility, must be `>= 0`
+- `survival_classes` (list[int], default: `[0]`): origin classes whose survival/transition is penalized
+- `fertility_classes` (list[int] | null, default: null): fertility classes to penalize; if null, fertility is not
+  penalized
+
+Example:
+
+```yaml
+model:
+  genetics:
+    enabled: true
+    initial_inbreeding_coefficient: 0.2
+    ne_n_ratio: 0.8
+    ne_window: 10
+    external_source: {inbreeding_coefficient: 0.0, gene_diversity: 1.0}
+    inbreeding_depression:
+      enabled: true
+      lethal_equivalents_survival: 2.0
+      b_on_fertility: 0.1
+      survival_classes: [0]   # default: juvenile survival
+      fertility_classes: [1]  # example: adult fertility
 ```
 
 ### `model.population`
@@ -700,11 +767,14 @@ Fields:
   all patches
 - `female_by_class` (list[int] | null, optional): counts to add by class
 - `male_by_class` (list[int] | null, optional): counts to add by class
+- `source_genetics` (mapping | null, optional; genetics-enabled runs only): genetics state for the introduced cohort.
+  If omitted, uses `model.genetics.external_source`.
 
 Constraints:
 
 - At least one of `female_by_class` or `male_by_class` must be set.
 - Any provided arrays must have length equal to the number of classes and contain only `>= 0` integers.
+- If `source_genetics` is set, `model.genetics.enabled` must be `true`.
 
 #### Translocation/reintroduction action (`kind: translocation`)
 
@@ -723,6 +793,8 @@ Each move mapping has:
 - `male_by_class` (list[int] | null, optional): requested male counts by class
 - `strict` (bool, default: false): if true, error when the donor patch has insufficient individuals; if false, the move
   is capped to availability
+- `source_genetics` (mapping | null, optional; external moves only): genetics state for an external source cohort.
+  Only valid when `from_patch: null`. If omitted for an external move, uses `model.genetics.external_source`.
 
 ## `outputs`
 
@@ -733,12 +805,14 @@ If `true`, `pva run` writes plots into `plots/` under the output directory:
 - `plots/trajectories.png`
 - `plots/extinction_hist.png`
 - `plots/risk_over_time.png`
+- `plots/genetics_over_time.png` (when `model.genetics.enabled: true`)
 
 If the config is a **metapopulation** (`model.metapopulation`), additional plots are written:
 
 - `plots/patch_extinction_risk_over_time.png`
 - `plots/occupancy_over_time.png`
 - `plots/patch_carrying_capacity_over_time.png`
+- `plots/patch_genetics_over_time.png` (when `model.genetics.enabled: true`)
 
 You can also disable plots at runtime with `pva run --no-plots`.
 

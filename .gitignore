@@ -107,6 +107,7 @@ dmypy.json
 artefacts/
 py-pva_pi-review_*.zip
 py-pva_pi-review_*.zip.sha256
+results_example/
 
 # OS/editor misc
 .DS_Store

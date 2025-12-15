@@ -703,11 +703,27 @@ def main(argv: list[str] | None = None) -> None:
                     raise SystemExit(3) from None
 
             for name in [
+                "genetics_trajectories.csv",
+                "genetics_by_generation.csv",
+            ]:
+                src = run_dir / name
+                if not src.exists():
+                    continue
+                dst = dest_dir / name
+                try:
+                    dst.write_bytes(src.read_bytes())
+                except OSError as exc:
+                    print(str(exc), file=sys.stderr)
+                    raise SystemExit(3) from None
+
+            for name in [
                 "patch_trajectories.csv",
                 "patch_risk_by_generation.csv",
                 "occupancy_by_generation.csv",
                 "patch_colonization_events.csv",
                 "interventions_applied.csv",
+                "patch_genetics_trajectories.csv",
+                "patch_genetics_by_generation.csv",
             ]:
                 src = run_dir / name
                 if not src.exists():
@@ -724,6 +740,8 @@ def main(argv: list[str] | None = None) -> None:
                 "plots/extinction_hist.png",
                 "plots/risk_over_time.png",
             ]
+            if result.genetics_trajectories is not None:
+                plots.append("plots/genetics_over_time.png")
             if result.patch_trajectories is not None:
                 plots.extend(
                     [
@@ -732,6 +750,8 @@ def main(argv: list[str] | None = None) -> None:
                         "plots/patch_carrying_capacity_over_time.png",
                     ]
                 )
+            if result.patch_genetics_trajectories is not None:
+                plots.append("plots/patch_genetics_over_time.png")
             _write_json(
                 dest_dir / "report_metadata.json",
                 {
@@ -751,6 +771,8 @@ def main(argv: list[str] | None = None) -> None:
         reporter.plot_trajectories(plots_dir / "trajectories.png")
         reporter.plot_extinction_hist(plots_dir / "extinction_hist.png")
         reporter.plot_risk_over_time(plots_dir / "risk_over_time.png")
+        if result.genetics_trajectories is not None:
+            reporter.plot_genetics_over_time(plots_dir / "genetics_over_time.png")
         if result.patch_trajectories is not None:
             reporter.plot_patch_extinction_risk_over_time(
                 plots_dir / "patch_extinction_risk_over_time.png",
@@ -762,6 +784,11 @@ def main(argv: list[str] | None = None) -> None:
             )
             reporter.plot_patch_carrying_capacity_over_time(
                 plots_dir / "patch_carrying_capacity_over_time.png",
+                patch_names=patch_names,
+            )
+        if result.patch_genetics_trajectories is not None:
+            reporter.plot_patch_genetics_over_time(
+                plots_dir / "patch_genetics_over_time.png",
                 patch_names=patch_names,
             )
 

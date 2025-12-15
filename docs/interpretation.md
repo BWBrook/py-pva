@@ -49,6 +49,16 @@ Interpretation tip:
 - A high probability with a long median time can still be serious if your management horizon is short.
 - A low probability can still be concerning if quasi-extinction happens very quickly in the few runs that fail.
 
+### `genetics_enabled` and `genetics.*` (optional)
+
+If the run enables genetics (`model.genetics.enabled: true`), `summary.json` will include:
+
+- `genetics_enabled: true`
+- `genetics.mean_inbreeding_coefficient_by_end` (mean of the final-generation `F` proxy across replicates)
+- `genetics.mean_gene_diversity_by_end` (mean of the final-generation `H` proxy across replicates)
+
+These values are **proxies** intended for screening/triage, not a replacement for a full population genetics model.
+
 ## Choosing a sensible quasi-extinction threshold
 
 The quasi-extinction thresholds should represent the population level below which the population is effectively
@@ -175,6 +185,45 @@ Interpretation tips:
 
 - One configured action can produce multiple rows (e.g., a harvest targeting multiple patches).
 - For translocation, `from_patch` being blank means an **external source** (reintroduction).
+
+## Genetics (optional; off by default)
+
+If `model.genetics.enabled: true`, the run outputs include additional artefacts describing genetics proxies:
+
+- `genetics_trajectories.csv` (per replicate): time series of:
+  - `inbreeding_coefficient` (`F` proxy; 0..1)
+  - `gene_diversity` (`H` proxy; 0..1)
+  - `ne_proxy` (effective size proxy used for drift; integer)
+- `genetics_by_generation.csv`: mean/median/quantiles of those proxies over time.
+
+For metapopulation runs, the run folder also includes:
+
+- `patch_genetics_trajectories.csv`
+- `patch_genetics_by_generation.csv`
+
+### What these proxies mean
+
+This is a deliberately simplified genetics layer for matrix-based PVA workflows:
+
+- Drift is applied deterministically using an `Ne` proxy derived from census size.
+- Introductions/rescue (supplementation / external translocation) mix genetics via weighted averages
+  by the number of incoming individuals.
+
+Interpretation tips:
+
+- `F` tends to increase over time in small populations (more inbreeding).
+- `H` tends to decrease over time in small populations (loss of gene diversity).
+- A rescue action from a low-`F` / high-`H` source should produce an immediate drop in `F` and increase in `H`.
+
+### Inbreeding depression
+
+If `model.genetics.inbreeding_depression.enabled: true`, the simulator applies multiplicative fitness penalties:
+
+- survival multiplier (selected classes): `exp(-B_s * F)`
+- fertility multiplier (selected classes): `exp(-B_f * F)`, where `B_f = B_s * b_on_fertility`
+
+This can cause demographic feedback loops in small populations: as `F` increases, survival/fertility decline, which
+reduces census size and can accelerate drift.
 
 ## Metapopulation outputs (multi-patch runs)
 
@@ -338,12 +387,14 @@ If plotting is enabled, you will also see:
 - `plots/extinction_hist.png`: a histogram of **time to quasi-extinction** (or extinction when the threshold definition
   is literal extinction).
 - `plots/risk_over_time.png`: the fraction of replicates at/below the threshold by generation.
+- `plots/genetics_over_time.png` (when genetics is enabled): mean genetics proxies (`F` and `H`) over time.
 
 For metapopulation runs, additional plots are produced:
 
 - `plots/patch_extinction_risk_over_time.png`: per-patch extinction curves (`total == 0`).
 - `plots/occupancy_over_time.png`: mean number of occupied patches over time.
 - `plots/patch_carrying_capacity_over_time.png`: `K` over time by patch (shown for replicate 0).
+- `plots/patch_genetics_over_time.png` (when genetics is enabled): per-patch mean genetics proxies over time.
 
 ## Regenerating plots (`pva report`)
 
@@ -354,7 +405,7 @@ pva report <run_dir>
 ```
 
 This recreates the standard `plots/` outputs from `trajectories.csv`, `summary.json`, and `risk_by_generation.csv`
-(and `patch_trajectories.csv` when present) without rerunning simulations.
+(and `patch_trajectories.csv` / genetics artefacts when present) without rerunning simulations.
 
 To write a self-contained report folder elsewhere:
 

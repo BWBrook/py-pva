@@ -18,7 +18,7 @@ class ConfigError(ValueError):
     """Raised when a configuration file is invalid."""
 
 
-CURRENT_SCHEMA_VERSION = 8
+CURRENT_SCHEMA_VERSION = 9
 
 
 def _require(condition: bool, message: str) -> None:
@@ -575,6 +575,112 @@ class TimeTrendsConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class GeneticsSourceConfig:
+    """Genetic state for an external source population (used for introductions).
+
+    These values are interpreted as proxies:
+
+    - `inbreeding_coefficient` is a mean inbreeding coefficient proxy (0..1).
+    - `gene_diversity` is a proxy for expected heterozygosity relative to a baseline (0..1).
+    """
+
+    inbreeding_coefficient: float = 0.0
+    gene_diversity: float = 1.0
+
+    def validate(self, *, context: str) -> None:
+        _require(
+            0.0 <= float(self.inbreeding_coefficient) <= 1.0,
+            f"{context}: inbreeding_coefficient must be in [0, 1]",
+        )
+        _require(
+            0.0 <= float(self.gene_diversity) <= 1.0,
+            f"{context}: gene_diversity must be in [0, 1]",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class InbreedingDepressionConfig:
+    """Inbreeding depression model applied as multiplicative fitness penalties.
+
+    Survival penalty for selected classes:
+    - multiplier = exp(-B_s * F)
+
+    Fertility penalty for selected classes:
+    - multiplier = exp(-B_f * F), where B_f = B_s * b_on_fertility
+    """
+
+    enabled: bool = False
+    lethal_equivalents_survival: float = 0.0
+    b_on_fertility: float = 0.0
+    survival_classes: list[int] = dataclasses.field(default_factory=lambda: [0])
+    fertility_classes: list[int] | None = None
+
+    def validate(self, *, classes: int) -> None:
+        _require(
+            float(self.lethal_equivalents_survival) >= 0.0,
+            "model.genetics.inbreeding_depression: lethal_equivalents_survival must be >= 0",
+        )
+        _require(
+            float(self.b_on_fertility) >= 0.0,
+            "model.genetics.inbreeding_depression: b_on_fertility must be >= 0",
+        )
+        for i in self.survival_classes:
+            _require(
+                0 <= int(i) < int(classes),
+                "model.genetics.inbreeding_depression: survival_classes out of range",
+            )
+        if self.fertility_classes is not None:
+            _require(
+                len(self.fertility_classes) > 0,
+                "model.genetics.inbreeding_depression: fertility_classes must be non-empty if set",
+            )
+            for i in self.fertility_classes:
+                _require(
+                    0 <= int(i) < int(classes),
+                    "model.genetics.inbreeding_depression: fertility_classes out of range",
+                )
+
+
+@dataclass(frozen=True, slots=True)
+class GeneticsConfig:
+    """Optional genetics tracking and inbreeding depression configuration.
+
+    This module is intentionally proxy-based (matrix-model friendly):
+
+    - drift updates a mean inbreeding coefficient proxy `F` using an effective-size proxy `Ne`,
+    - gene diversity is tracked as a 0..1 proxy for expected heterozygosity relative to baseline.
+    """
+
+    enabled: bool = False
+    initial_inbreeding_coefficient: float = 0.0
+    initial_gene_diversity: float | None = None
+    ne_n_ratio: float = 1.0
+    ne_window: int = 1
+    external_source: GeneticsSourceConfig = dataclasses.field(default_factory=GeneticsSourceConfig)
+    inbreeding_depression: InbreedingDepressionConfig = dataclasses.field(
+        default_factory=InbreedingDepressionConfig
+    )
+
+    def validate(self, *, classes: int) -> None:
+        _require(
+            0.0 <= float(self.initial_inbreeding_coefficient) <= 1.0,
+            "model.genetics: initial_inbreeding_coefficient must be in [0, 1]",
+        )
+        if self.initial_gene_diversity is not None:
+            _require(
+                0.0 <= float(self.initial_gene_diversity) <= 1.0,
+                "model.genetics: initial_gene_diversity must be in [0, 1] when set",
+            )
+        _require(
+            0.0 < float(self.ne_n_ratio) <= 1.0,
+            "model.genetics: ne_n_ratio must be in (0, 1]",
+        )
+        _require(int(self.ne_window) >= 1, "model.genetics: ne_window must be >= 1")
+        self.external_source.validate(context="model.genetics.external_source")
+        self.inbreeding_depression.validate(classes=classes)
+
+
+@dataclass(frozen=True, slots=True)
 class DurationDistributionConfig:
     """Positive integer duration distribution for multi-year events."""
 
@@ -940,6 +1046,7 @@ class SupplementationActionConfig:
     patches: list[str] | None = None
     female_by_class: list[int] | None = None
     male_by_class: list[int] | None = None
+    source_genetics: GeneticsSourceConfig | None = None
 
     def validate(self, *, classes: int, available_patches: set[str] | None) -> None:
         _require(str(self.id).strip() != "", "actions: id must be non-empty")
@@ -984,6 +1091,8 @@ class SupplementationActionConfig:
                 all(int(x) >= 0 for x in self.male_by_class),
                 "supplementation: male_by_class values must be >= 0",
             )
+        if self.source_genetics is not None:
+            self.source_genetics.validate(context="supplementation.source_genetics")
 
 
 @dataclass(frozen=True, slots=True)
@@ -993,6 +1102,7 @@ class TranslocationMoveConfig:
     female_by_class: list[int] | None = None
     male_by_class: list[int] | None = None
     strict: bool = False
+    source_genetics: GeneticsSourceConfig | None = None
 
     def validate(self, *, classes: int, available_patches: set[str] | None) -> None:
         _require(str(self.to_patch).strip() != "", "translocation: to_patch must be non-empty")
@@ -1005,6 +1115,12 @@ class TranslocationMoveConfig:
         if self.from_patch is not None:
             _require(self.from_patch in available_patches, "translocation: unknown from_patch name")
             _require(self.from_patch != self.to_patch, "translocation: from_patch must differ")
+            _require(
+                self.source_genetics is None,
+                "translocation: source_genetics is only valid when from_patch is null (external)",
+            )
+        elif self.source_genetics is not None:
+            self.source_genetics.validate(context="translocation.move.source_genetics")
 
         _require(
             self.female_by_class is not None or self.male_by_class is not None,
@@ -1116,6 +1232,7 @@ class ModelConfig:
     metapopulation: MetapopulationConfig | None = None
     structure: StructureConfig = dataclasses.field(default_factory=StructureConfig)
     trends: TimeTrendsConfig = dataclasses.field(default_factory=TimeTrendsConfig)
+    genetics: GeneticsConfig = dataclasses.field(default_factory=GeneticsConfig)
     catastrophe: CatastropheConfig = dataclasses.field(default_factory=CatastropheConfig)
     actions: list[ActionConfig] = dataclasses.field(default_factory=list)
 
@@ -1136,6 +1253,11 @@ class ModelConfig:
                 )
             classes = len(self.vital_rates.female_transition_matrix)
 
+        self.genetics.validate(classes=classes)
+        if self.genetics.inbreeding_depression.enabled and not self.genetics.enabled:
+            raise ConfigError(
+                "model.genetics: enabled must be true when inbreeding_depression.enabled is true"
+            )
         self._validate_population_mode(classes=classes)
         available_patches: set[str] | None = None
         if self.metapopulation is not None:
@@ -1171,6 +1293,19 @@ class ModelConfig:
             _require(a.id not in seen, "model.actions: action ids must be unique")
             seen.add(a.id)
             a.validate(classes=classes, available_patches=available_patches)
+            if not self.genetics.enabled:
+                if isinstance(a, SupplementationActionConfig) and a.source_genetics is not None:
+                    raise ConfigError(
+                        "model.actions: supplementation.source_genetics requires "
+                        "model.genetics.enabled"
+                    )
+                if isinstance(a, TranslocationActionConfig):
+                    for m in a.moves:
+                        if m.source_genetics is not None:
+                            raise ConfigError(
+                                "model.actions: translocation move source_genetics requires "
+                                "model.genetics.enabled"
+                            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1316,6 +1451,7 @@ class PVAConfig:
         model: dict[str, Any] = {
             "structure": dataclasses.asdict(self.model.structure),
             "trends": dataclasses.asdict(self.model.trends),
+            "genetics": dataclasses.asdict(self.model.genetics),
             "vital_rates": self.model.vital_rates.to_dict(),
             "catastrophe": dataclasses.asdict(self.model.catastrophe),
             "actions": [dataclasses.asdict(a) for a in self.model.actions],
@@ -1480,11 +1616,39 @@ def _infer_schema_version(data: dict[str, Any]) -> int:
         or "time_step_unit" in sim_raw
         or "time_step_length" in sim_raw
     ):
+        # v7 introduced quasi-extinction struct + time-step labelling.
         return 7
+    if isinstance(sim_raw, dict) and "q_threshold" in sim_raw:
+        # Pre-v7 configs used a flat `q_threshold` field. Even if users have added newer sections
+        # (e.g., genetics) without `schema_version`, treat this as v6 so we can migrate forward.
+        return 6
 
     model_raw = data.get("model")
-    if isinstance(model_raw, dict) and "actions" in model_raw:
-        return 7
+    if isinstance(model_raw, dict):
+        # v9 introduced `model.genetics`.
+        if "genetics" in model_raw:
+            return 9
+
+        # v8 introduced `model.trends`, `model.catastrophe.events`, and more structured
+        # model components. Treat presence of any v8-only keys as v8.
+        if "trends" in model_raw:
+            return 8
+        cat_raw = model_raw.get("catastrophe")
+        if isinstance(cat_raw, dict) and "events" in cat_raw:
+            return 8
+        pop_raw = model_raw.get("population")
+        if isinstance(pop_raw, dict) and ("density_dependence" in pop_raw or "allee" in pop_raw):
+            dd = pop_raw.get("density_dependence")
+            allee = pop_raw.get("allee")
+            if isinstance(dd, dict) or isinstance(allee, dict):
+                return 8
+        vital_raw = model_raw.get("vital_rates")
+        if isinstance(vital_raw, dict) and "env_correlation" in vital_raw:
+            return 8
+
+        # v7 introduced management actions.
+        if "actions" in model_raw:
+            return 7
 
     # Default to the most recent pre-actions schema so configs without `schema_version`
     # get migrated forward rather than treated as already-upgraded.
@@ -1719,6 +1883,32 @@ def _migrate_v7_to_v8(data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _migrate_v8_to_v9(data: dict[str, Any]) -> dict[str, Any]:
+    """Migrate schema v8 -> v9.
+
+    v9 introduces:
+
+    - `model.genetics` (optional genetics tracking + inbreeding depression)
+    - optional source genetics for supplementation/translocation (schema-only; behavior is handled
+      by the runtime genetics module)
+
+    Existing configs remain valid; new fields default to “off” semantics.
+    """
+    out: dict[str, Any] = dict(data)
+    out["schema_version"] = 9
+
+    model = out.get("model", {})
+    if model is None:
+        model = {}
+    if not isinstance(model, dict):
+        raise ConfigError("model: expected a mapping")
+    model = dict(model)
+    model.setdefault("genetics", {})
+    out["model"] = model
+
+    return out
+
+
 def _parse_multiplier_distribution(
     raw: object,
     *,
@@ -1931,6 +2121,10 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             data = _migrate_v7_to_v8(data)
             schema_version = 8
             continue
+        if schema_version == 8:
+            data = _migrate_v8_to_v9(data)
+            schema_version = 9
+            continue
         raise ConfigError(f"Unsupported schema migration path from {schema_version}")
 
     sim_raw = data.get("simulation", {})
@@ -1983,6 +2177,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         {
             "structure",
             "trends",
+            "genetics",
             "vital_rates",
             "population",
             "metapopulation",
@@ -2010,6 +2205,93 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
     if not isinstance(trends_raw, dict):
         raise ConfigError("model.trends: expected a mapping")
     trends = _parse_time_trends(trends_raw)
+
+    genetics_raw = model_raw.get("genetics", {})
+    if genetics_raw is None:
+        genetics_raw = {}
+    if not isinstance(genetics_raw, dict):
+        raise ConfigError("model.genetics: expected a mapping")
+    _require_keys(
+        genetics_raw,
+        {
+            "enabled",
+            "initial_inbreeding_coefficient",
+            "initial_gene_diversity",
+            "ne_n_ratio",
+            "ne_window",
+            "external_source",
+            "inbreeding_depression",
+        },
+        context="model.genetics",
+    )
+    external_raw = genetics_raw.get("external_source", {})
+    if external_raw is None:
+        external_raw = {}
+    if not isinstance(external_raw, dict):
+        raise ConfigError("model.genetics.external_source: expected a mapping")
+    _require_keys(
+        external_raw,
+        {"inbreeding_coefficient", "gene_diversity"},
+        context="model.genetics.external_source",
+    )
+    external = GeneticsSourceConfig(
+        inbreeding_coefficient=float(external_raw.get("inbreeding_coefficient", 0.0)),
+        gene_diversity=float(external_raw.get("gene_diversity", 1.0)),
+    )
+
+    id_raw = genetics_raw.get("inbreeding_depression", {})
+    if id_raw is None:
+        id_raw = {}
+    if not isinstance(id_raw, dict):
+        raise ConfigError("model.genetics.inbreeding_depression: expected a mapping")
+    _require_keys(
+        id_raw,
+        {
+            "enabled",
+            "lethal_equivalents_survival",
+            "b_on_fertility",
+            "survival_classes",
+            "fertility_classes",
+        },
+        context="model.genetics.inbreeding_depression",
+    )
+    surv_cls_raw = id_raw.get("survival_classes")
+    surv_classes = (
+        [0]
+        if surv_cls_raw is None
+        else _as_list_ints(
+            surv_cls_raw,
+            context="model.genetics.inbreeding_depression.survival_classes",
+        )
+    )
+    fert_cls_raw = id_raw.get("fertility_classes")
+    fert_classes = (
+        None
+        if fert_cls_raw is None
+        else _as_list_ints(
+            fert_cls_raw,
+            context="model.genetics.inbreeding_depression.fertility_classes",
+        )
+    )
+    inbreeding_dep = InbreedingDepressionConfig(
+        enabled=bool(id_raw.get("enabled", False)),
+        lethal_equivalents_survival=float(id_raw.get("lethal_equivalents_survival", 0.0)),
+        b_on_fertility=float(id_raw.get("b_on_fertility", 0.0)),
+        survival_classes=surv_classes,
+        fertility_classes=fert_classes,
+    )
+
+    genetics = GeneticsConfig(
+        enabled=bool(genetics_raw.get("enabled", False)),
+        initial_inbreeding_coefficient=float(
+            genetics_raw.get("initial_inbreeding_coefficient", 0.0)
+        ),
+        initial_gene_diversity=genetics_raw.get("initial_gene_diversity"),
+        ne_n_ratio=float(genetics_raw.get("ne_n_ratio", 1.0)),
+        ne_window=int(genetics_raw.get("ne_window", 1)),
+        external_source=external,
+        inbreeding_depression=inbreeding_dep,
+    )
 
     vital_raw = model_raw.get("vital_rates", {})
     if not isinstance(vital_raw, dict):
@@ -2364,6 +2646,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                     "patches",
                     "female_by_class",
                     "male_by_class",
+                    "source_genetics",
                 },
                 context=f"model.actions[{i}]",
             )
@@ -2385,6 +2668,20 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                 if m_raw is None
                 else _as_list_ints(m_raw, context=f"model.actions[{i}].male_by_class")
             )
+            src_raw = a_raw.get("source_genetics")
+            src = None
+            if src_raw is not None:
+                if not isinstance(src_raw, dict):
+                    raise ConfigError(f"model.actions[{i}].source_genetics: expected a mapping")
+                _require_keys(
+                    src_raw,
+                    {"inbreeding_coefficient", "gene_diversity"},
+                    context=f"model.actions[{i}].source_genetics",
+                )
+                src = GeneticsSourceConfig(
+                    inbreeding_coefficient=float(src_raw.get("inbreeding_coefficient", 0.0)),
+                    gene_diversity=float(src_raw.get("gene_diversity", 1.0)),
+                )
             actions.append(
                 SupplementationActionConfig(
                     kind=kind,
@@ -2395,6 +2692,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                     patches=patches_filter,
                     female_by_class=f_by,
                     male_by_class=m_by,
+                    source_genetics=src,
                 )
             )
             continue
@@ -2421,7 +2719,14 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                     raise ConfigError(f"model.actions[{i}].moves[{j}]: expected a mapping")
                 _require_keys(
                     m_raw,
-                    {"from_patch", "to_patch", "female_by_class", "male_by_class", "strict"},
+                    {
+                        "from_patch",
+                        "to_patch",
+                        "female_by_class",
+                        "male_by_class",
+                        "strict",
+                        "source_genetics",
+                    },
                     context=f"model.actions[{i}].moves[{j}]",
                 )
                 f_raw = m_raw.get("female_by_class")
@@ -2440,6 +2745,22 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                         m2_raw, context=f"model.actions[{i}].moves[{j}].male_by_class"
                     )
                 )
+                src2_raw = m_raw.get("source_genetics")
+                src2 = None
+                if src2_raw is not None:
+                    if not isinstance(src2_raw, dict):
+                        raise ConfigError(
+                            f"model.actions[{i}].moves[{j}].source_genetics: expected a mapping"
+                        )
+                    _require_keys(
+                        src2_raw,
+                        {"inbreeding_coefficient", "gene_diversity"},
+                        context=f"model.actions[{i}].moves[{j}].source_genetics",
+                    )
+                    src2 = GeneticsSourceConfig(
+                        inbreeding_coefficient=float(src2_raw.get("inbreeding_coefficient", 0.0)),
+                        gene_diversity=float(src2_raw.get("gene_diversity", 1.0)),
+                    )
                 moves.append(
                     TranslocationMoveConfig(
                         from_patch=m_raw.get("from_patch"),
@@ -2447,6 +2768,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                         female_by_class=f_by,
                         male_by_class=m_by,
                         strict=bool(m_raw.get("strict", False)),
+                        source_genetics=src2,
                     )
                 )
             actions.append(
@@ -2582,6 +2904,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             metapopulation=metapop,
             structure=structure,
             trends=trends,
+            genetics=genetics,
             catastrophe=cat,
             actions=actions,
         ),

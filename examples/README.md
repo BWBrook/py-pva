@@ -19,3 +19,6 @@ Current example configs:
   `scope: regional`), and habitat enable/disable + K updates.
 - `advanced_stochasticity.yaml` — density dependence library, Allee effects, environmental covariance, trends, and
   catastrophe system v2 (single-pop).
+- `genetics_drift_single.yaml` — genetics proxy tracking (drift only; single-pop).
+- `genetics_rescue_single.yaml` — inbreeding depression + a supplementation “genetic rescue” pulse (single-pop).
+- `genetics_metapop_rescue.yaml` — metapop genetics outputs + external reintroduction with a low-`F` source.

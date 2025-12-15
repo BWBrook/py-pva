@@ -3,7 +3,7 @@
 # This file is intentionally small and readable. It is used by:
 # - `pva run example_params.yaml --out results/`
 # - the Artefact Review Cycle described in docs/workflow.md
-schema_version: 8
+schema_version: 9
 
 simulation:
   time_steps: 100
@@ -23,6 +23,8 @@ model:
   structure:
     kind: age
   trends: {}
+  genetics:
+    enabled: false
   vital_rates:
     female_survival: [0.5, 0.7, 0.6, 0.4, 0.2]
     male_survival: [0.5, 0.7, 0.6, 0.4, 0.2]

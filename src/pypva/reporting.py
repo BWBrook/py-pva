@@ -6,7 +6,9 @@ from pathlib import Path
 import pandas as pd
 
 from .metrics import (
+    genetics_by_generation_from_result,
     occupancy_by_generation,
+    patch_genetics_by_generation_from_result,
     patch_risk_by_generation_from_result,
     risk_by_generation_from_result,
 )
@@ -185,6 +187,88 @@ class Reporter:
             ax.set_ylabel("Carrying capacity (K)")
             ax.set_title("Patch carrying capacity over time (replicate 0)")
             ax.legend()
+
+        fig.tight_layout()
+        fig.savefig(str(output_path))
+        plt.close(fig)
+
+    def plot_genetics_over_time(self, output_path: str | Path) -> None:
+        """Plot mean genetics proxies over time (when genetics is enabled)."""
+        if self.result.genetics_trajectories is None:
+            raise ValueError("Result has no genetics_trajectories")
+
+        import matplotlib.pyplot as plt
+
+        df = genetics_by_generation_from_result(self.result)
+        fig, ax = plt.subplots(figsize=(8, 4))
+        if df.empty:
+            ax.text(0.5, 0.5, "No genetics data available.", ha="center", va="center")
+            ax.axis("off")
+        else:
+            ax.plot(
+                df["generation"],
+                df["mean_inbreeding_coefficient"],
+                linewidth=2,
+                label="Mean inbreeding coefficient (F proxy)",
+            )
+            ax.plot(
+                df["generation"],
+                df["mean_gene_diversity"],
+                linewidth=2,
+                label="Mean gene diversity (H proxy)",
+            )
+            ax.set_xlabel(self._time_step_xlabel())
+            ax.set_ylabel("Proxy value")
+            ax.set_title("Genetics proxies over time")
+            ax.set_ylim(0.0, 1.0)
+            ax.legend()
+
+        fig.tight_layout()
+        fig.savefig(str(output_path))
+        plt.close(fig)
+
+    def plot_patch_genetics_over_time(
+        self,
+        output_path: str | Path,
+        *,
+        patch_names: list[str],
+    ) -> None:
+        if self.result.patch_genetics_trajectories is None:
+            raise ValueError("Result has no patch_genetics_trajectories")
+
+        import matplotlib.pyplot as plt
+
+        df = patch_genetics_by_generation_from_result(self.result, patch_names=patch_names)
+        fig, axes = plt.subplots(nrows=2, ncols=1, figsize=(9, 6), sharex=True)
+        ax_f, ax_gd = axes
+        if df.empty:
+            ax_f.text(0.5, 0.5, "No genetics data available.", ha="center", va="center")
+            ax_f.axis("off")
+            ax_gd.axis("off")
+        else:
+            for name in patch_names:
+                sub = df.loc[df["patch"] == name]
+                ax_f.plot(
+                    sub["generation"],
+                    sub["mean_inbreeding_coefficient"],
+                    linewidth=2,
+                    label=name,
+                )
+                ax_gd.plot(
+                    sub["generation"],
+                    sub["mean_gene_diversity"],
+                    linewidth=2,
+                    label=name,
+                )
+
+            ax_f.set_ylabel("Mean F proxy")
+            ax_f.set_title("Patch genetics over time")
+            ax_f.set_ylim(0.0, 1.0)
+            ax_f.legend()
+
+            ax_gd.set_xlabel(self._time_step_xlabel())
+            ax_gd.set_ylabel("Mean H proxy")
+            ax_gd.set_ylim(0.0, 1.0)
 
         fig.tight_layout()
         fig.savefig(str(output_path))

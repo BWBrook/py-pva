@@ -1,0 +1,86 @@
+# Genetics example (metapop, external reintroduction + dispersal mixing)
+schema_version: 9
+
+simulation:
+  time_steps: 50
+  replicates: 50
+  quasi_extinction:
+    criterion: any
+    total: 30
+    female: null
+    male: null
+  demo_noise: true
+  env_noise: true
+  seed: 13579
+  time_step_unit: years
+  time_step_length: 1.0
+
+model:
+  structure:
+    kind: age
+  trends: {}
+  genetics:
+    enabled: true
+    initial_inbreeding_coefficient: 0.5
+    initial_gene_diversity: null
+    ne_n_ratio: 0.7
+    ne_window: 10
+    external_source: {inbreeding_coefficient: 0.0, gene_diversity: 1.0}
+    inbreeding_depression:
+      enabled: false
+  vital_rates:
+    female_survival: [0.7, 0.9]
+    male_survival: [0.7, 0.9]
+    female_fertility: [0.0, 1.2]
+    male_fertility: [0.0, 0.0]
+    env_sd_survival: 0.05
+    env_sd_fertility: 0.1
+  metapopulation:
+    patches:
+      - name: patch_a
+        enabled: true
+        population:
+          initial_females: [20, 20]
+          initial_males: [20, 20]
+          carrying_capacity: 200
+          density_dependence: posthoc_cap
+          reproduction_age: 1
+          male_birth_prop: 0.5
+        habitat: {updates: []}
+      - name: patch_b
+        enabled: true
+        population:
+          initial_females: [5, 5]
+          initial_males: [5, 5]
+          carrying_capacity: 80
+          density_dependence: posthoc_cap
+          reproduction_age: 1
+          male_birth_prop: 0.5
+        habitat: {updates: []}
+    dispersal:
+      emigration_rate_by_class: [0.05, 0.05]
+      destination_matrix:
+        - [0.9, 0.1]
+        - [0.1, 0.9]
+    env_correlation: 0.0
+  actions:
+    # External reintroduction into patch_b with low-F/high-H source at year 5.
+    - kind: translocation
+      id: reintro_b
+      at_time_step: 5
+      max_applications: 1
+      moves:
+        - from_patch: null
+          to_patch: patch_b
+          female_by_class: [10, 0]
+          male_by_class: [10, 0]
+          strict: true
+          source_genetics: {inbreeding_coefficient: 0.0, gene_diversity: 1.0}
+  catastrophe:
+    events: []
+
+outputs:
+  make_plots: true
+
+uncertainty:
+  enabled: false

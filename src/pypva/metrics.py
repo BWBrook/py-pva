@@ -113,6 +113,174 @@ def risk_by_generation(
     return out
 
 
+def genetics_by_generation_from_result(
+    result: PVAResult,
+    *,
+    quantiles: Sequence[float] = (0.05, 0.25, 0.75, 0.95),
+) -> pd.DataFrame:
+    if result.genetics_trajectories is None:
+        return pd.DataFrame()
+    return genetics_by_generation(result.genetics_trajectories, quantiles=quantiles)
+
+
+def genetics_by_generation(
+    genetics_trajectories: list[pd.DataFrame],
+    *,
+    quantiles: Sequence[float] = (0.05, 0.25, 0.75, 0.95),
+) -> pd.DataFrame:
+    """Compute per-generation summaries for genetics proxies (F, gene diversity, Ne proxy)."""
+    if not genetics_trajectories:
+        return pd.DataFrame(
+            columns=[
+                "generation",
+                "replicates",
+                "mean_inbreeding_coefficient",
+                "median_inbreeding_coefficient",
+                "mean_gene_diversity",
+                "median_gene_diversity",
+                "mean_ne_proxy",
+            ]
+        )
+
+    generations = genetics_trajectories[0]["generation"].to_numpy(dtype=int)
+    f_vals: list[np.ndarray] = []
+    gd_vals: list[np.ndarray] = []
+    ne_vals: list[np.ndarray] = []
+
+    for df in genetics_trajectories:
+        gen = df["generation"].to_numpy(dtype=int)
+        if gen.shape != generations.shape or not np.array_equal(gen, generations):
+            raise ValueError("All genetics trajectories must share the same generation grid.")
+        f_vals.append(df["inbreeding_coefficient"].to_numpy(dtype=float))
+        gd_vals.append(df["gene_diversity"].to_numpy(dtype=float))
+        if "ne_proxy" in df.columns:
+            ne_vals.append(df["ne_proxy"].to_numpy(dtype=float))
+
+    f_arr = np.vstack(f_vals)
+    gd_arr = np.vstack(gd_vals)
+    ne_arr = np.vstack(ne_vals) if ne_vals else None
+    n_reps = int(f_arr.shape[0])
+
+    q_list = sorted({float(q) for q in quantiles} | {0.5})
+    f_q = np.quantile(f_arr, q_list, axis=0, method="linear")
+    gd_q = np.quantile(gd_arr, q_list, axis=0, method="linear")
+
+    out = pd.DataFrame(
+        {
+            "generation": generations,
+            "replicates": n_reps,
+            "mean_inbreeding_coefficient": f_arr.mean(axis=0),
+            "median_inbreeding_coefficient": f_q[q_list.index(0.5)],
+            "mean_gene_diversity": gd_arr.mean(axis=0),
+            "median_gene_diversity": gd_q[q_list.index(0.5)],
+            "mean_ne_proxy": ne_arr.mean(axis=0) if ne_arr is not None else np.nan,
+        }
+    )
+
+    for q in quantiles:
+        pct = round(float(q) * 100)
+        out[f"q{pct:02d}_inbreeding_coefficient"] = f_q[q_list.index(float(q))]
+        out[f"q{pct:02d}_gene_diversity"] = gd_q[q_list.index(float(q))]
+
+    return out
+
+
+def patch_genetics_by_generation_from_result(
+    result: PVAResult,
+    *,
+    patch_names: Sequence[str],
+    quantiles: Sequence[float] = (0.05, 0.25, 0.75, 0.95),
+) -> pd.DataFrame:
+    if result.patch_genetics_trajectories is None:
+        return pd.DataFrame()
+    return patch_genetics_by_generation(
+        result.patch_genetics_trajectories,
+        patch_names=patch_names,
+        quantiles=quantiles,
+    )
+
+
+def patch_genetics_by_generation(
+    patch_genetics_trajectories: list[pd.DataFrame],
+    *,
+    patch_names: Sequence[str],
+    quantiles: Sequence[float] = (0.05, 0.25, 0.75, 0.95),
+) -> pd.DataFrame:
+    if not patch_genetics_trajectories:
+        return pd.DataFrame(
+            columns=[
+                "patch",
+                "generation",
+                "replicates",
+                "mean_inbreeding_coefficient",
+                "median_inbreeding_coefficient",
+                "mean_gene_diversity",
+                "median_gene_diversity",
+                "mean_ne_proxy",
+            ]
+        )
+
+    patches = [str(p) for p in patch_names]
+    df0 = patch_genetics_trajectories[0]
+    generations = None
+    for p in patches:
+        g = df0.loc[df0["patch"] == p, "generation"].sort_values(kind="stable").to_numpy(dtype=int)
+        if generations is None:
+            generations = g
+        else:
+            if g.shape != generations.shape or not np.array_equal(g, generations):
+                raise ValueError("All patches must share the same generation grid.")
+    assert generations is not None
+
+    n_reps = len(patch_genetics_trajectories)
+    n_gens = int(generations.shape[0])
+    n_patches = len(patches)
+
+    f_arr = np.zeros((n_reps, n_gens, n_patches), dtype=float)
+    gd_arr = np.zeros((n_reps, n_gens, n_patches), dtype=float)
+    ne_arr = np.full((n_reps, n_gens, n_patches), np.nan, dtype=float)
+
+    for r, df in enumerate(patch_genetics_trajectories):
+        for j, p in enumerate(patches):
+            sub = df.loc[df["patch"] == p].sort_values("generation", kind="stable")
+            gen = sub["generation"].to_numpy(dtype=int)
+            if gen.shape != generations.shape or not np.array_equal(gen, generations):
+                raise ValueError("All replicates must share the same generation grid per patch.")
+            f_arr[r, :, j] = sub["inbreeding_coefficient"].to_numpy(dtype=float)
+            gd_arr[r, :, j] = sub["gene_diversity"].to_numpy(dtype=float)
+            if "ne_proxy" in sub.columns:
+                ne_arr[r, :, j] = sub["ne_proxy"].to_numpy(dtype=float)
+
+    q_list = sorted({float(q) for q in quantiles} | {0.5})
+
+    rows: list[dict[str, object]] = []
+    for j, p in enumerate(patches):
+        f = f_arr[:, :, j]
+        gd = gd_arr[:, :, j]
+        ne = ne_arr[:, :, j]
+        f_q = np.quantile(f, q_list, axis=0, method="linear")
+        gd_q = np.quantile(gd, q_list, axis=0, method="linear")
+
+        for t, gen in enumerate(generations):
+            row: dict[str, object] = {
+                "patch": p,
+                "generation": int(gen),
+                "replicates": int(n_reps),
+                "mean_inbreeding_coefficient": float(f[:, t].mean()),
+                "median_inbreeding_coefficient": float(f_q[q_list.index(0.5)][t]),
+                "mean_gene_diversity": float(gd[:, t].mean()),
+                "median_gene_diversity": float(gd_q[q_list.index(0.5)][t]),
+                "mean_ne_proxy": float(np.nanmean(ne[:, t])),
+            }
+            for q in quantiles:
+                pct = round(float(q) * 100)
+                row[f"q{pct:02d}_inbreeding_coefficient"] = float(f_q[q_list.index(float(q))][t])
+                row[f"q{pct:02d}_gene_diversity"] = float(gd_q[q_list.index(float(q))][t])
+            rows.append(row)
+
+    return pd.DataFrame(rows)
+
+
 def patch_risk_by_generation_from_result(
     result: PVAResult,
     *,

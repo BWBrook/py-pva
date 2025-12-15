@@ -9,8 +9,10 @@ import numpy as np
 
 from ..config import PVAConfig
 from ..metrics import (
+    genetics_by_generation_from_result,
     occupancy_by_generation,
     patch_colonization_events_from_result,
+    patch_genetics_by_generation_from_result,
     patch_risk_by_generation_from_result,
     risk_by_generation_from_result,
 )
@@ -72,6 +74,31 @@ def write_run_outputs(
                 writer.writerow(
                     [replicate, int(row.generation), int(row.female), int(row.male), int(row.total)]
                 )
+
+    if result.genetics_trajectories is not None:
+        g_path = out_dir / "genetics_trajectories.csv"
+        with g_path.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(
+                [
+                    "replicate",
+                    "generation",
+                    "inbreeding_coefficient",
+                    "gene_diversity",
+                    "ne_proxy",
+                ]
+            )
+            for replicate, df in enumerate(result.genetics_trajectories):
+                for row in df.itertuples(index=False):
+                    writer.writerow(
+                        [
+                            replicate,
+                            int(row.generation),
+                            _fmt_float(float(row.inbreeding_coefficient)),
+                            _fmt_float(float(row.gene_diversity)),
+                            int(getattr(row, "ne_proxy", 0)),
+                        ]
+                    )
 
     if config.model.actions or result.action_events:
         actions_path = out_dir / "interventions_applied.csv"
@@ -181,6 +208,33 @@ def write_run_outputs(
                         ]
                     )
 
+    if result.patch_genetics_trajectories is not None:
+        patch_g_path = out_dir / "patch_genetics_trajectories.csv"
+        with patch_g_path.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(
+                [
+                    "replicate",
+                    "generation",
+                    "patch",
+                    "inbreeding_coefficient",
+                    "gene_diversity",
+                    "ne_proxy",
+                ]
+            )
+            for replicate, df in enumerate(result.patch_genetics_trajectories):
+                for row in df.itertuples(index=False):
+                    writer.writerow(
+                        [
+                            replicate,
+                            int(row.generation),
+                            str(row.patch),
+                            _fmt_float(float(row.inbreeding_coefficient)),
+                            _fmt_float(float(row.gene_diversity)),
+                            int(getattr(row, "ne_proxy", 0)),
+                        ]
+                    )
+
     risk_df = risk_by_generation_from_result(result)
     risk_path = out_dir / "risk_by_generation.csv"
     with risk_path.open("w", encoding="utf-8", newline="") as f:
@@ -194,6 +248,21 @@ def write_run_outputs(
                 else:
                     risk_row.append(value)
             writer.writerow(risk_row)
+
+    if result.genetics_trajectories is not None:
+        g_df = genetics_by_generation_from_result(result)
+        g_out = out_dir / "genetics_by_generation.csv"
+        with g_out.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(list(g_df.columns))
+            for row in g_df.itertuples(index=False):
+                g_row: list[object] = []
+                for value in row:
+                    if isinstance(value, (float, np.floating)):
+                        g_row.append(_fmt_float(float(value)))
+                    else:
+                        g_row.append(value)
+                writer.writerow(g_row)
 
     if result.patch_trajectories is not None and patch_names is not None:
         patch_risk_df = patch_risk_by_generation_from_result(result, patch_names=patch_names)
@@ -209,6 +278,21 @@ def write_run_outputs(
                     else:
                         patch_row.append(value)
                 writer.writerow(patch_row)
+
+        if result.patch_genetics_trajectories is not None:
+            pg_df = patch_genetics_by_generation_from_result(result, patch_names=patch_names)
+            pg_out = out_dir / "patch_genetics_by_generation.csv"
+            with pg_out.open("w", encoding="utf-8", newline="") as f:
+                writer = csv.writer(f)
+                writer.writerow(list(pg_df.columns))
+                for row in pg_df.itertuples(index=False):
+                    pg_row: list[object] = []
+                    for value in row:
+                        if isinstance(value, (float, np.floating)):
+                            pg_row.append(_fmt_float(float(value)))
+                        else:
+                            pg_row.append(value)
+                    writer.writerow(pg_row)
 
         occ_df = occupancy_by_generation(result.patch_trajectories, patch_names=patch_names)
         occ_path = out_dir / "occupancy_by_generation.csv"
@@ -241,6 +325,8 @@ def write_run_outputs(
         reporter.plot_trajectories(plots_dir / "trajectories.png")
         reporter.plot_extinction_hist(plots_dir / "extinction_hist.png")
         reporter.plot_risk_over_time(plots_dir / "risk_over_time.png")
+        if result.genetics_trajectories is not None:
+            reporter.plot_genetics_over_time(plots_dir / "genetics_over_time.png")
         if result.patch_trajectories is not None and patch_names is not None:
             reporter.plot_patch_extinction_risk_over_time(
                 plots_dir / "patch_extinction_risk_over_time.png",
@@ -254,5 +340,10 @@ def write_run_outputs(
                 plots_dir / "patch_carrying_capacity_over_time.png",
                 patch_names=patch_names,
             )
+            if result.patch_genetics_trajectories is not None:
+                reporter.plot_patch_genetics_over_time(
+                    plots_dir / "patch_genetics_over_time.png",
+                    patch_names=patch_names,
+                )
 
     return out_dir
