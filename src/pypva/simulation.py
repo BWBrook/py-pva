@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from .config import PVAConfig, QuasiExtinctionConfig
-from .model.catastrophe import Catastrophe
+from .model.catastrophe import CatastropheEngine
 from .model.population import Population
 from .model.sampling import deterministic_multinomial
 from .uncertainty import apply_capacity_multiplier, sample_multiplier
@@ -28,6 +28,8 @@ class SimulationResult:
     time_step_length: float | None
     action_events: list[dict[str, Any]]
     configured_action_ids: list[str]
+    catastrophe_events: list[dict[str, Any]]
+    configured_catastrophe_ids: list[str]
 
     def summary_dict(self) -> dict[str, Any]:
         n_replicates = len(self.quasi_extinction_times)
@@ -69,6 +71,19 @@ class SimulationResult:
             "configured_action_ids": list(self.configured_action_ids),
             "applied_event_count": len(self.action_events),
             "applied_event_count_by_action_id": dict(sorted(counts.items())),
+        }
+
+        # Catastrophe summary (event log is exported separately).
+        cat_counts: dict[str, int] = {}
+        for ev in self.catastrophe_events:
+            event_id = str(ev.get("event_id", ""))
+            if event_id == "":
+                continue
+            cat_counts[event_id] = cat_counts.get(event_id, 0) + 1
+        payload["catastrophes"] = {
+            "configured_event_ids": list(self.configured_catastrophe_ids),
+            "start_event_count": len(self.catastrophe_events),
+            "start_event_count_by_event_id": dict(sorted(cat_counts.items())),
         }
 
         if self.patch_trajectories is not None and self.patch_names is not None:
@@ -211,13 +226,6 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
         patch_names = [p.name for p in model.metapopulation.patches]
     vital_rates = model.vital_rates.to_vital_rates()
 
-    catastrophe: Catastrophe | None = None
-    if model.catastrophe.is_enabled():
-        catastrophe = Catastrophe(
-            probability=float(model.catastrophe.probability),
-            mortality_rate=float(model.catastrophe.mortality_rate),
-        )
-
     base_seed = int(cfg.simulation.seed) if cfg.simulation.seed is not None else 0
     seed_seq = np.random.SeedSequence(base_seed)
     children = seed_seq.spawn(cfg.simulation.replicates)
@@ -227,6 +235,7 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
     patch_trajectories: list[pd.DataFrame] | None = [] if model.metapopulation is not None else None
     quasi_extinction_times: list[float] = []
     action_events: list[dict[str, Any]] = []
+    catastrophe_events: list[dict[str, Any]] = []
 
     surv_mult_samples: list[float] = []
     fert_mult_samples: list[float] = []
@@ -234,14 +243,18 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
     cap_values: list[int] = []
 
     configured_action_ids = [a.id for a in model.actions]
+    configured_catastrophe_ids = [e.id for e in model.catastrophe.events]
 
     from .actions import ActionRunner
 
     for replicate, seed in enumerate(replicate_seeds):
         seed_seq_rep = np.random.SeedSequence(seed)
-        param_ss, process_ss = seed_seq_rep.spawn(2)
+        param_ss, demo_ss, env_ss, cat_ss, action_ss = seed_seq_rep.spawn(5)
         param_rng = np.random.default_rng(param_ss)
-        rng = np.random.default_rng(process_ss)
+        demo_rng = np.random.default_rng(demo_ss)
+        env_rng = np.random.default_rng(env_ss)
+        cat_rng = np.random.default_rng(cat_ss)
+        action_rng = np.random.default_rng(action_ss)
 
         rep_vital_rates = vital_rates
         rep_surv_mult = 1.0
@@ -267,8 +280,11 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
 
         if model.metapopulation is None:
             assert model.population is not None
+            trend_cap0 = float(
+                model.trends.carrying_capacity_multiplier.multiplier_for_time_step(0)
+            )
             rep_capacity = apply_capacity_multiplier(
-                model.population.carrying_capacity, rep_cap_mult
+                model.population.carrying_capacity, rep_cap_mult * trend_cap0
             )
             if cfg.uncertainty.enabled and rep_capacity is not None:
                 cap_values.append(int(rep_capacity))
@@ -276,19 +292,21 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                 female=np.asarray(model.population.initial_females, dtype=int),
                 male=np.asarray(model.population.initial_males, dtype=int),
                 carrying_capacity=rep_capacity,
-                density_dependence=str(model.population.density_dependence),
+                density_dependence=model.population.density_dependence,
+                allee=model.population.allee,
                 reproduction_age=model.population.reproduction_age,
                 reproduction_stages=model.population.reproduction_stages,
                 male_birth_prop=float(model.population.male_birth_prop),
             )
 
             runner = ActionRunner(actions=list(model.actions))
+            cat_engine = CatastropheEngine.from_config(model.catastrophe, patch_names=["single"])
             action_events.extend(
                 runner.apply_single(
                     pop,
                     replicate=replicate,
                     time_step=0,
-                    rng=rng,
+                    rng=action_rng,
                     demo_noise=cfg.simulation.demo_noise,
                 )
             )
@@ -308,21 +326,62 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
             )
             if extinct_at == np.inf:
                 for gen in range(1, cfg.simulation.time_steps + 1):
+                    trend_surv = float(
+                        model.trends.survival_multiplier.multiplier_for_time_step(gen)
+                    )
+                    trend_fert = float(
+                        model.trends.fertility_multiplier.multiplier_for_time_step(gen)
+                    )
+                    trend_cap = float(
+                        model.trends.carrying_capacity_multiplier.multiplier_for_time_step(gen)
+                    )
+
+                    cat_surv, cat_fert, cat_cap, mort_surv, rows = cat_engine.step(
+                        replicate=replicate,
+                        time_step=gen,
+                        rng=cat_rng,
+                    )
+                    catastrophe_events.extend(rows)
+                    pop.carrying_capacity = apply_capacity_multiplier(
+                        model.population.carrying_capacity,
+                        rep_cap_mult * trend_cap * float(cat_cap[0]),
+                    )
+
                     action_events.extend(
                         runner.apply_single(
                             pop,
                             replicate=replicate,
                             time_step=gen,
-                            rng=rng,
+                            rng=action_rng,
                             demo_noise=cfg.simulation.demo_noise,
                         )
                     )
+                    eff_vital = rep_vital_rates.apply_parameter_uncertainty(
+                        survival_multiplier=trend_surv * float(cat_surv[0]),
+                        fertility_multiplier=trend_fert * float(cat_fert[0]),
+                    )
                     pop.advance_generation(
-                        rep_vital_rates,
-                        rng=rng,
-                        catastrophe=catastrophe,
+                        eff_vital,
+                        rng=demo_rng,
+                        env_rng=env_rng,
+                        catastrophe=None,
                         demo_noise=cfg.simulation.demo_noise,
                         env_noise=cfg.simulation.env_noise,
+                        enforce_carrying_capacity=False,
+                    )
+                    # Apply additional catastrophe mortality (post-demography).
+                    if float(mort_surv[0]) < 1.0:
+                        sf = float(mort_surv[0])
+                        for i in range(int(pop.female.shape[0])):
+                            if cfg.simulation.demo_noise:
+                                pop.female[i] = cat_rng.binomial(int(pop.female[i]), sf)
+                                pop.male[i] = cat_rng.binomial(int(pop.male[i]), sf)
+                            else:
+                                pop.female[i] = round(float(pop.female[i]) * sf)
+                                pop.male[i] = round(float(pop.male[i]) * sf)
+
+                    pop.enforce_carrying_capacity(
+                        rng=demo_rng, demo_noise=cfg.simulation.demo_noise
                     )
                     total_size = pop.total_population()
                     records.append(
@@ -350,18 +409,24 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
         patches = meta.patches
         patch_index = {p.name: idx for idx, p in enumerate(patches)}
         runner = ActionRunner(actions=list(model.actions), patch_index=patch_index)
+        cat_engine = CatastropheEngine.from_config(
+            model.catastrophe, patch_names=[p.name for p in patches]
+        )
 
         pops: list[Population] = []
+        base_caps: list[int | None] = []
         for p in patches:
             cap = apply_capacity_multiplier(p.population.carrying_capacity, rep_cap_mult)
             if cfg.uncertainty.enabled and cap is not None:
                 cap_values.append(int(cap))
+            base_caps.append(cap)
             pops.append(
                 Population(
                     female=np.asarray(p.population.initial_females, dtype=int),
                     male=np.asarray(p.population.initial_males, dtype=int),
                     carrying_capacity=cap,
-                    density_dependence=str(p.population.density_dependence),
+                    density_dependence=p.population.density_dependence,
+                    allee=p.population.allee,
                     reproduction_age=p.population.reproduction_age,
                     reproduction_stages=p.population.reproduction_stages,
                     male_birth_prop=float(p.population.male_birth_prop),
@@ -373,15 +438,15 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
         habitat_updates = [{u.generation: u for u in p.habitat.updates} for p in patches]
 
         # Apply generation-0 habitat updates before recording the initial state.
+        trend_cap0 = float(model.trends.carrying_capacity_multiplier.multiplier_for_time_step(0))
         for idx in range(len(patches)):
             u0 = habitat_updates[idx].get(0)
             if u0 is not None:
                 if u0.enabled is not None:
                     enabled_state[idx] = bool(u0.enabled)
                 if u0.carrying_capacity is not None:
-                    pops[idx].carrying_capacity = apply_capacity_multiplier(
-                        u0.carrying_capacity, rep_cap_mult
-                    )
+                    base_caps[idx] = apply_capacity_multiplier(u0.carrying_capacity, rep_cap_mult)
+            pops[idx].carrying_capacity = apply_capacity_multiplier(base_caps[idx], trend_cap0)
             if not enabled_state[idx]:
                 pops[idx].female[:] = 0
                 pops[idx].male[:] = 0
@@ -392,7 +457,7 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                 enabled=enabled_state,
                 replicate=replicate,
                 time_step=0,
-                rng=rng,
+                rng=action_rng,
                 demo_noise=cfg.simulation.demo_noise,
             )
         )
@@ -425,29 +490,41 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
             {"generation": 0, "female": total_f, "male": total_m, "total": int(total)}
         )
 
-        # Precompute regional catastrophe patch indices (shared event draws).
-        regional_events: list[tuple[float, list[int], Catastrophe]] = []
-        for rc in meta.regional_catastrophes:
-            idxs = [int(patch_index[name]) for name in rc.patches]
-            regional_events.append(
-                (
-                    float(rc.probability),
-                    idxs,
-                    Catastrophe(probability=1.0, mortality_rate=float(rc.mortality_rate)),
-                )
-            )
-
         rho = float(meta.env_correlation)
         rho_resid = float(np.sqrt(max(0.0, 1.0 - rho * rho)))
+        classes = int(rep_vital_rates.classes)
         env_sd_surv = float(rep_vital_rates.env_sd_survival)
         env_sd_fert = float(rep_vital_rates.env_sd_fertility)
-        classes = int(rep_vital_rates.classes)
+
+        corr_surv = rep_vital_rates.env_corr_survival
+        corr_fert = rep_vital_rates.env_corr_fertility
+        if corr_surv is None:
+            corr_surv = np.eye(classes, dtype=float)
+        if corr_fert is None:
+            corr_fert = np.eye(classes, dtype=float)
+        rho_sf = float(rep_vital_rates.env_rho_surv_fertility)
+        joint = np.block(
+            [
+                [corr_surv, rho_sf * np.eye(classes, dtype=float)],
+                [rho_sf * np.eye(classes, dtype=float), corr_fert],
+            ]
+        )
+        try:
+            joint_chol = np.linalg.cholesky(joint + (1e-12 * np.eye(2 * classes)))
+        except np.linalg.LinAlgError:
+            joint_chol = np.linalg.cholesky(joint + (1e-8 * np.eye(2 * classes)))
 
         extinct_at = (
             0.0 if cfg.simulation.quasi_extinction.is_met(female=total_f, male=total_m) else np.inf
         )
         if extinct_at == np.inf:
             for gen in range(1, cfg.simulation.time_steps + 1):
+                trend_surv = float(model.trends.survival_multiplier.multiplier_for_time_step(gen))
+                trend_fert = float(model.trends.fertility_multiplier.multiplier_for_time_step(gen))
+                trend_cap = float(
+                    model.trends.carrying_capacity_multiplier.multiplier_for_time_step(gen)
+                )
+
                 # Apply habitat updates for this generation (before demography).
                 for idx in range(len(patches)):
                     upd = habitat_updates[idx].get(gen)
@@ -455,12 +532,24 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                         if upd.enabled is not None:
                             enabled_state[idx] = bool(upd.enabled)
                         if upd.carrying_capacity is not None:
-                            pops[idx].carrying_capacity = apply_capacity_multiplier(
+                            base_caps[idx] = apply_capacity_multiplier(
                                 upd.carrying_capacity, rep_cap_mult
                             )
                     if not enabled_state[idx]:
                         pops[idx].female[:] = 0
                         pops[idx].male[:] = 0
+
+                cat_surv, cat_fert, cat_cap, mort_surv, rows = cat_engine.step(
+                    replicate=replicate,
+                    time_step=gen,
+                    rng=cat_rng,
+                    enabled=enabled_state,
+                )
+                catastrophe_events.extend(rows)
+                for idx in range(len(patches)):
+                    pops[idx].carrying_capacity = apply_capacity_multiplier(
+                        base_caps[idx], trend_cap * float(cat_cap[idx])
+                    )
 
                 action_events.extend(
                     runner.apply_metapop(
@@ -468,26 +557,23 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                         enabled=enabled_state,
                         replicate=replicate,
                         time_step=gen,
-                        rng=rng,
+                        rng=action_rng,
                         demo_noise=cfg.simulation.demo_noise,
                     )
                 )
 
                 # Environmental variation (metapop only): draw correlated per-patch multipliers.
-                if cfg.simulation.env_noise and (env_sd_surv > 0.0 or env_sd_fert > 0.0):
-                    shared_surv = rng.normal(0.0, 1.0, size=classes)
-                    shared_fert = rng.normal(0.0, 1.0, size=classes)
-                    patch_surv = rng.normal(0.0, 1.0, size=(len(pops), classes))
-                    patch_fert = rng.normal(0.0, 1.0, size=(len(pops), classes))
-
-                    z_surv = rho * shared_surv[None, :] + rho_resid * patch_surv
-                    z_fert = rho * shared_fert[None, :] + rho_resid * patch_fert
-
-                    surv_mult = np.clip(1.0 + env_sd_surv * z_surv, 0.0, None)
-                    fert_mult = np.clip(1.0 + env_sd_fert * z_fert, 0.0, None)
+                if cfg.simulation.env_noise:
+                    shared = joint_chol @ env_rng.normal(0.0, 1.0, size=2 * classes)
+                    local = env_rng.normal(0.0, 1.0, size=(len(pops), 2 * classes)) @ joint_chol.T
+                    z = rho * shared[None, :] + rho_resid * local
+                    z_surv = z[:, :classes]
+                    z_fert = z[:, classes:]
+                    env_surv_mult = np.clip(1.0 + env_sd_surv * z_surv, 0.0, None)
+                    env_fert_mult = np.clip(1.0 + env_sd_fert * z_fert, 0.0, None)
                 else:
-                    surv_mult = np.ones((len(pops), classes), dtype=float)
-                    fert_mult = np.ones((len(pops), classes), dtype=float)
+                    env_surv_mult = np.ones((len(pops), classes), dtype=float)
+                    env_fert_mult = np.ones((len(pops), classes), dtype=float)
 
                 for idx, _p in enumerate(patches):
                     if not enabled_state[idx]:
@@ -495,54 +581,47 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                         pops[idx].male[:] = 0
                         continue
 
-                    eff = rep_vital_rates
-                    if cfg.simulation.env_noise:
-                        eff = rep_vital_rates.apply_multipliers(
-                            survival_multipliers=surv_mult[idx],
-                            fertility_multipliers=fert_mult[idx],
-                        )
+                    surv_mult = env_surv_mult[idx] * (trend_surv * float(cat_surv[idx]))
+                    fert_mult = env_fert_mult[idx] * (trend_fert * float(cat_fert[idx]))
+                    eff = rep_vital_rates.apply_multipliers(
+                        survival_multipliers=surv_mult,
+                        fertility_multipliers=fert_mult,
+                    )
 
                     pops[idx].advance_generation(
                         eff,
-                        rng=rng,
+                        rng=demo_rng,
+                        env_rng=env_rng,
                         catastrophe=None,
                         demo_noise=cfg.simulation.demo_noise,
                         env_noise=False,
                         enforce_carrying_capacity=False,
                     )
 
-                # Local (per-patch) catastrophes.
-                if catastrophe is not None:
-                    for idx, _p in enumerate(patches):
-                        if enabled_state[idx]:
-                            catastrophe.apply(
-                                pops[idx].female,
-                                pops[idx].male,
-                                rng=rng,
-                                demo_noise=cfg.simulation.demo_noise,
-                            )
-
-                # Regional catastrophes (shared event draw per region).
-                for prob, idxs, cat in regional_events:
-                    if rng.random() < prob:
-                        for idx in idxs:
-                            cat.apply_mortality(
-                                pops[idx].female,
-                                pops[idx].male,
-                                rng=rng,
-                                demo_noise=cfg.simulation.demo_noise,
-                            )
+                # Apply additional catastrophe mortality (post-demography, pre-dispersal).
+                for idx in range(len(pops)):
+                    if enabled_state[idx] and float(mort_surv[idx]) < 1.0:
+                        sf = float(mort_surv[idx])
+                        for i in range(int(pops[idx].female.shape[0])):
+                            if cfg.simulation.demo_noise:
+                                pops[idx].female[i] = cat_rng.binomial(int(pops[idx].female[i]), sf)
+                                pops[idx].male[i] = cat_rng.binomial(int(pops[idx].male[i]), sf)
+                            else:
+                                pops[idx].female[i] = round(float(pops[idx].female[i]) * sf)
+                                pops[idx].male[i] = round(float(pops[idx].male[i]) * sf)
 
                 _apply_metapop_dispersal(
                     pops,
                     emigration_rate_by_class=emigration,
                     destination_matrix=dest,
-                    rng=rng,
+                    rng=demo_rng,
                     demo_noise=cfg.simulation.demo_noise,
                     enabled=enabled_state,
                 )
                 for pop in pops:
-                    pop.enforce_carrying_capacity(rng=rng, demo_noise=cfg.simulation.demo_noise)
+                    pop.enforce_carrying_capacity(
+                        rng=demo_rng, demo_noise=cfg.simulation.demo_noise
+                    )
 
                 # Record.
                 total_f = 0
@@ -581,15 +660,21 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
         if extinct_at < np.inf and extinct_at < cfg.simulation.time_steps:
             for gen2 in range(int(extinct_at) + 1, cfg.simulation.time_steps + 1):
                 # Continue applying habitat updates for reporting, but keep population extinct.
+                trend_cap = float(
+                    model.trends.carrying_capacity_multiplier.multiplier_for_time_step(gen2)
+                )
                 for idx in range(len(patches)):
                     upd = habitat_updates[idx].get(gen2)
                     if upd is not None:
                         if upd.enabled is not None:
                             enabled_state[idx] = bool(upd.enabled)
                         if upd.carrying_capacity is not None:
-                            pops[idx].carrying_capacity = apply_capacity_multiplier(
+                            base_caps[idx] = apply_capacity_multiplier(
                                 upd.carrying_capacity, rep_cap_mult
                             )
+                    pops[idx].carrying_capacity = apply_capacity_multiplier(
+                        base_caps[idx], trend_cap
+                    )
                     pops[idx].female[:] = 0
                     pops[idx].male[:] = 0
 
@@ -679,4 +764,6 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
         time_step_length=cfg.simulation.time_step_length,
         action_events=action_events,
         configured_action_ids=configured_action_ids,
+        catastrophe_events=catastrophe_events,
+        configured_catastrophe_ids=configured_catastrophe_ids,
     )

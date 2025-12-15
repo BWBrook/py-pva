@@ -26,7 +26,7 @@ A config is a YAML mapping with these top-level keys:
 Example:
 
 ```yaml
-schema_version: 7
+schema_version: 8
 
 simulation:
   time_steps: 100
@@ -45,10 +45,11 @@ simulation:
 model:
   structure:
     kind: age
+  trends: {}
   vital_rates: { ... }
   population: { ... }  # or metapopulation: { ... }
   actions: []
-  catastrophe: { ... }
+  catastrophe: {events: []}
 
 outputs:
   make_plots: true
@@ -70,8 +71,8 @@ uncertainty:
 
 Notes:
 
-- The current schema is `7`.
-- Schema `1`–`6` configs are still accepted and will be migrated to schema `7`
+- The current schema is `8`.
+- Schema `1`–`7` configs are still accepted and will be migrated to schema `8`
   during loading and by `pva migrate`.
 
 To rewrite an older config into the current schema (including filling default sections/fields), use:
@@ -219,6 +220,38 @@ by a Normal(`mean=1.0`, `sd=env_sd_*`) deviate per time step and clips:
 - survival to `[0.0, 1.0]`
 - fertility to `>= 0.0`
 
+#### Environmental covariance (`model.vital_rates.env_correlation`, mapping | null, default: null)
+
+Optional correlation structure for environmental noise **within a population** when `simulation.env_noise: true`.
+
+Fields:
+
+- `survival` (list[list[float]] | null): correlation matrix among survival/transition deviations across origin classes
+  (transition-matrix columns)
+- `fertility` (list[list[float]] | null): correlation matrix among fertility deviations across classes
+- `survival_fertility_rho` (float, default: 0.0): correlation between survival and fertility deviations for the *same*
+  class index using a simple block correlation (`rho * I`)
+
+Notes / constraints:
+
+- Matrices must be square with shape `classes x classes`, symmetric, and have ones on the diagonal.
+- Correlations must be in `[-1, 1]`.
+- The combined correlation must be positive semi-definite (PSD); py-pva validates this at load time.
+- If omitted, identity matrices are used (independent components).
+
+Example (perfectly correlated survival deviations across all classes):
+
+```yaml
+model:
+  vital_rates:
+    env_sd_survival: 0.10
+    env_sd_fertility: 0.0
+    env_correlation:
+      survival:
+        - [1.0, 1.0]
+        - [1.0, 1.0]
+```
+
 #### Stage-structured vital rates (`kind: stage`)
 
 When `model.structure.kind: stage`, you specify survival+transition probabilities as
@@ -262,6 +295,51 @@ model:
     env_sd_fertility: 0.10
 ```
 
+### `model.trends`
+
+Optional global time-varying multipliers (“trends” and “regime shifts”) applied at each time step.
+
+This enables:
+
+- **linear trends** (e.g., gradual habitat loss decreasing `K`), and
+- **step changes** (e.g., a sudden regime shift).
+
+The trends are **multipliers** (positive floats) applied on top of the configured baseline values:
+
+- `model.trends.survival_multiplier` multiplies survival/transition probabilities (then survival is clipped to `[0, 1]`)
+- `model.trends.fertility_multiplier` multiplies fertility rates (then fertility is clipped to `>= 0`)
+- `model.trends.carrying_capacity_multiplier` multiplies carrying capacity `K` (rounded to int and clamped to `>= 1`)
+
+Each of these is a `TimeTrendConfig` mapping with:
+
+- `kind`: `none|step|linear` (default: `none`)
+
+For `kind: step`:
+
+- `steps`: list of `{time_step: int, multiplier: float}` applied from that time step onward.
+
+For `kind: linear`:
+
+- `start_time_step`, `end_time_step` (ints, `>= 0`)
+- `start_multiplier`, `end_multiplier` (floats, `> 0`)
+
+Notes:
+
+- Trends are evaluated by **time step index** (`t = 0..time_steps`).
+- `time_step_unit` (default: years) labels plots/tables but does not affect logic.
+
+Example (halve `K` starting at year 50):
+
+```yaml
+model:
+  trends:
+    carrying_capacity_multiplier:
+      kind: step
+      steps:
+        - time_step: 50
+          multiplier: 0.5
+```
+
 ### `model.population`
 
 Initial population and demographic settings.
@@ -285,23 +363,87 @@ The exact density feedback depends on `model.population.density_dependence`:
 - `posthoc_cap` (default): multinomial thinning across all sex×class buckets so the post-cap total is exactly `K`
 - `births_cap`: births are limited to the remaining capacity after survival; if totals still exceed `K`
   (e.g., initial population already exceeds `K`), the engine falls back to post-hoc thinning to enforce the bound
+- `beverton_holt`, `ricker`, `theta_logistic`: apply a deterministic, density-dependent multiplier as a function of `N/K`
+  to survival and/or fertility (still with a final strict `total <= K` safeguard)
 
 Constraints:
 
 - if set, must be `> 0`
 
-#### `model.population.density_dependence` (str, default: `posthoc_cap`)
+#### `model.population.density_dependence` (str | mapping, default: `posthoc_cap`)
 
-Controls *how* carrying capacity `K` is enforced when `model.population.carrying_capacity` is set.
+Controls density feedback when `model.population.carrying_capacity` is set.
+
+This can be specified as:
+
+- a string shorthand (e.g., `posthoc_cap`), or
+- a structured mapping with `kind` and parameters.
 
 Allowed values:
 
 - `posthoc_cap` — strict post-hoc thinning across all individuals (sex×class buckets)
 - `births_cap` — limit births to remaining capacity after survival (birth-limited density dependence)
+- `beverton_holt` — multiplier `m = 1 / (1 + alpha * (N/K)^theta)`
+- `ricker` — multiplier `m = exp(-alpha * (N/K)^theta)`
+- `theta_logistic` — multiplier `m = max(0, 1 - (N/K)^theta)`
 
 Notes:
 
-- When `carrying_capacity` is `null`, this setting has no effect (but is still accepted).
+- When `carrying_capacity` is `null`, density dependence has no effect (but the config is still accepted).
+- For the multiplier-based kinds (`beverton_holt`, `ricker`, `theta_logistic`), the multiplier is applied at each time step
+  to:
+  - survival columns (origin classes) and/or
+  - fertility classes,
+  depending on `apply_to`.
+- Regardless of mode, a strict `total <= K` safeguard is always applied at the end of the time step when `K` is set.
+
+Structured form fields:
+
+- `kind` (str): one of the allowed values above
+- `apply_to` (str, default: `fertility`): `fertility|survival|both`
+- `alpha` (float, default: 1.0): strength parameter (used by `beverton_holt`/`ricker`)
+- `theta` (float, default: 1.0): shape parameter (used by all multiplier-based kinds)
+- `survival_classes` (list[int] | null): origin-class indices whose survival is modified (default: all)
+- `fertility_classes` (list[int] | null): class indices whose fertility is modified (default: all)
+
+Example:
+
+```yaml
+model:
+  population:
+    carrying_capacity: 200
+    density_dependence:
+      kind: beverton_holt
+      apply_to: fertility
+      alpha: 5.0
+      theta: 1.0
+```
+
+#### `model.population.allee` (mapping, default: `{enabled: false}`)
+
+Optional depensation / Allee effect implemented as a saturating multiplier:
+
+> `m(N) = N^k / (N^k + A^k)`
+
+where:
+
+- `N` is the current total population size (`female + male`)
+- `A` is the configured threshold
+- `k` is the configured exponent
+
+Fields:
+
+- `enabled` (bool, default: false)
+- `kind` (str, default: `saturating`) *(currently the only supported kind)*
+- `threshold` (float, default: 50.0): Allee threshold parameter `A` (must be `> 0`)
+- `exponent` (float, default: 1.0): exponent `k` (must be `> 0`)
+- `apply_to` (str, default: `fertility`): `fertility|survival|both`
+- `survival_classes` / `fertility_classes` (list[int] | null): optional class targeting (default: all)
+
+Notes:
+
+- The Allee multiplier is applied deterministically given the current state.
+- When `m(N)` is near 0, reproduction and/or survival are strongly suppressed.
 
 #### `model.population.reproduction_age` (int, default: 1)
 
@@ -430,35 +572,69 @@ Notes:
 
 - This affects only environmental noise applied via `model.vital_rates.env_sd_*`.
 
-#### `model.metapopulation.regional_catastrophes` (list[region], default: empty)
+#### Regional catastrophes (schema v8+)
 
-Optional list of regional catastrophe events that affect multiple patches together.
+In schema v8, *regional catastrophes* are configured via `model.catastrophe.events` using:
 
-Each region is a mapping with:
+- `scope: regional`
+- `patches: [patch_a, patch_b, ...]`
 
-- `name` (str, required)
-- `patches` (list[str], required): patch names in the region
-- `probability` (float, required): per-generation probability of the regional event
-- `mortality_rate` (float, required): mortality applied to affected patches when the event triggers
+Notes:
 
-Constraints:
-
-- `patches` must be a non-empty list of known patch names.
-- Regions must not overlap (a patch may appear in at most one regional-catastrophe definition).
-- `probability` and `mortality_rate` must be in `[0.0, 1.0]`.
+- The legacy field `model.metapopulation.regional_catastrophes` is migrated automatically to the v8 event list when
+  loading older configs.
 
 ### `model.catastrophe`
 
-Optional catastrophic mortality event.
+Catastrophe system v2: one or more stochastic event types with optional multi-year duration.
 
-- `model.catastrophe.probability` (float, default: 0.0)
-- `model.catastrophe.mortality_rate` (float, default: 0.0)
+Top-level field:
+
+- `model.catastrophe.events` (list[event], default: empty)
+
+Each event mapping has:
+
+- `id` (str, required): unique identifier (used in logs/outputs)
+- `probability` (float, required): per-time-step probability of starting the event when it is not already active
+- `duration` (mapping, default: `{dist: fixed, value: 1}`): positive integer duration distribution
+  - `dist`: `fixed|geometric|uniform_int`
+  - when `fixed`: `value` (int, `>= 1`)
+  - when `geometric`: `p` (float, in `(0, 1]`) and optional `max_duration` (int, `>= 1`)
+  - when `uniform_int`: `low`, `high` (ints, `>= 1`)
+- `scope` (str, default: `global`): `global|regional|local`
+  - `global`: shared across all patches (or the single population)
+  - `regional`: shared across a specific subset of patches (`patches` required; metapop only)
+  - `local`: independent per patch (metapop only)
+- `patches` (list[str] | null): required when `scope: regional`, otherwise must be null/omitted
+
+Effects (all optional; defaults shown):
+
+- `survival_multiplier` (float, default: 1.0): multiplicative modifier applied to survival/transition probabilities
+- `fertility_multiplier` (float, default: 1.0): multiplicative modifier applied to fertility rates
+- `carrying_capacity_multiplier` (float, default: 1.0): multiplicative modifier applied to carrying capacity `K` for the
+  affected population(s) at that time step
+- `mortality_rate` (float, default: 0.0): additional post-demography mortality fraction applied to the affected
+  population(s)
+
+Semantics:
+
+- When an event is active, its effects apply each time step and the remaining duration decreases by 1.
+- Once the duration ends, the event can start again in a future time step according to its probability.
+- Multipliers can exceed 1.0 (\"bonanzas\"), and `mortality_rate` can be combined with multipliers.
 
 Constraints:
 
-- both must be in `[0.0, 1.0]`
+- `probability` and `mortality_rate` must be in `[0.0, 1.0]`.
+- Multipliers must be `>= 0` (and `carrying_capacity_multiplier > 0`).
+- For metapopulation configs, regional event patch groups must not overlap.
 
-The catastrophe is considered “enabled” when **both** are `> 0.0`.
+Backward compatibility:
+
+- Older configs may specify `model.catastrophe.probability` and `model.catastrophe.mortality_rate` directly.
+  These are converted to a single `events` entry with:
+  - `id: legacy_catastrophe`
+  - `scope: global`
+  - `duration: {dist: fixed, value: 1}`
 
 ### `model.actions` (list[action], default: empty)
 
@@ -638,6 +814,10 @@ If the config includes management actions (`model.actions`), it also contains:
 
 - `interventions_applied.csv` (may be empty if no actions triggered)
 
+If the config includes catastrophes (`model.catastrophe.events`), it also contains:
+
+- `catastrophe_events.csv` (start events only; may be empty if no events triggered)
+
 If the config is a **metapopulation** (`model.metapopulation`), it also contains:
 
 - `patch_trajectories.csv`
@@ -766,8 +946,8 @@ Mapping to the new schema:
 - `initial_females` → `model.population.initial_females`
 - `initial_males` → `model.population.initial_males`
 - `carrying_capacity` → `model.population.carrying_capacity`
-- `catastrophe_prob` → `model.catastrophe.probability`
-- `catastrophe_mort` → `model.catastrophe.mortality_rate`
+- `catastrophe_prob` → `model.catastrophe.events[0].probability` *(a single `legacy_catastrophe` event)*
+- `catastrophe_mort` → `model.catastrophe.events[0].mortality_rate` *(same event)*
 
 The legacy key `plot_dir` is accepted only to preserve old configs; plots are now
 controlled by `outputs.make_plots` and `pva run --no-plots`.

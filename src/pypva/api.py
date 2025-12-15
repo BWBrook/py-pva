@@ -43,6 +43,7 @@ def run(config: PVAConfig, *, seed: int | None = None) -> PVAResult:
         summary=sim.summary_dict(),
         metadata=metadata,
         action_events=sim.action_events,
+        catastrophe_events=sim.catastrophe_events,
     )
 
 

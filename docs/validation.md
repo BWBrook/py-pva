@@ -20,10 +20,16 @@ The goal is *scientific credibility through transparency*: py-pva should be easy
 Within one generation step, the engine applies:
 
 1. **Management actions** (optional; harvest/supplementation/translocation) at the start of the time step
-2. **Survival/aging** (individuals shift forward one age class, with a plus-group at the end)
-3. **Reproduction** (births from females at/above `reproduction_age`)
-4. **Catastrophe** (optional, after reproduction)
-5. **Carrying capacity** enforcement (optional, strict `total <= K`)
+2. **Time-step modifiers** (optional):
+   - time trends (`model.trends`)
+   - catastrophe pre-demography multipliers (`model.catastrophe.events[*].*_multiplier`)
+3. **Demography**:
+   - density dependence and Allee effects (optional; implemented as per-step multipliers on survival/fertility)
+   - environmental stochasticity (optional; `simulation.env_noise`, including correlation when configured)
+   - survival/transition (individuals shift forward one class, with a plus-group at the end)
+   - reproduction (births from females in reproductive classes/stages)
+4. **Catastrophe post-demography mortality** (optional; `mortality_rate` applied after demography)
+5. **Carrying capacity** enforcement (optional, strict `total <= K` at end of the step)
 
 This ordering is important when comparing py-pva outputs to “Leslie matrix” or other projection models. In particular,
 reproduction is applied using the **post-survival** age structure (a post-breeding style census).
@@ -31,7 +37,7 @@ reproduction is applied using the **post-survival** age structure (a post-breedi
 For metapopulation runs, additional ordering applies:
 
 - habitat updates (enabled/K schedules) occur at the start of the time step (before actions)
-- dispersal occurs after demography/catastrophes
+- dispersal occurs after demography/catastrophes (including post-demography mortality)
 - carrying capacity enforcement occurs after dispersal as a final safeguard
 
 ### Quasi-extinction definition
@@ -57,6 +63,8 @@ py-pva supports conceptually distinct sources of stochasticity:
 
 - **Demographic stochasticity** (`simulation.demo_noise`): binomial survival, Poisson births.
 - **Environmental stochasticity** (`simulation.env_noise`): multiplicative Normal noise on vital rates each time step.
+  - optional covariance among classes via `model.vital_rates.env_correlation`
+  - optional synchrony across patches via `model.metapopulation.env_correlation`
 - **Parameter uncertainty** (`uncertainty.*`): multipliers sampled once per replicate and held constant across time.
 
 See `docs/interpretation.md` for practitioner-focused guidance.
@@ -87,7 +95,7 @@ The test suite includes checks for common edge cases:
 
 - `time_steps = 0` produces a valid run with only generation 0 recorded.
 - initial population already meeting the quasi-extinction criterion is treated as quasi-extinct at generation 0.
-- catastrophe `probability = 1` and `mortality_rate = 1` drives population to zero at generation 1.
+- catastrophe event with `probability = 1` and `mortality_rate = 1` drives population to zero at generation 1.
 - initial population above `K` is strictly bounded after the first update (`total <= K`).
 
 ## What validation does NOT guarantee

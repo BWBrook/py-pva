@@ -107,6 +107,42 @@ def write_run_outputs(
                     ]
                 )
 
+    if config.model.catastrophe.is_enabled() or result.catastrophe_events:
+        cat_path = out_dir / "catastrophe_events.csv"
+        with cat_path.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(
+                [
+                    "replicate",
+                    "time_step",
+                    "event_id",
+                    "scope",
+                    "patch",
+                    "duration",
+                    "probability",
+                    "survival_multiplier",
+                    "fertility_multiplier",
+                    "carrying_capacity_multiplier",
+                    "mortality_rate",
+                ]
+            )
+            for ev in result.catastrophe_events:
+                writer.writerow(
+                    [
+                        int(ev.get("replicate", 0)),
+                        int(ev.get("time_step", 0)),
+                        str(ev.get("event_id", "")),
+                        str(ev.get("scope", "")),
+                        str(ev.get("patch", "")),
+                        int(ev.get("duration", 0)),
+                        _fmt_float(float(ev.get("probability", float("nan")))),
+                        _fmt_float(float(ev.get("survival_multiplier", float("nan")))),
+                        _fmt_float(float(ev.get("fertility_multiplier", float("nan")))),
+                        _fmt_float(float(ev.get("carrying_capacity_multiplier", float("nan")))),
+                        _fmt_float(float(ev.get("mortality_rate", float("nan")))),
+                    ]
+                )
+
     if result.patch_trajectories is not None:
         patch_path = out_dir / "patch_trajectories.csv"
         with patch_path.open("w", encoding="utf-8", newline="") as f:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from pypva.config import from_dict
+from pypva.config import DensityDependenceConfig, from_dict
 from pypva.model.population import Population
 from pypva.model.vital_rates import VitalRates
 
@@ -36,7 +36,7 @@ def test_stage_structured_population_advance_deterministic() -> None:
         female=np.array([10, 5], dtype=int),
         male=np.array([3, 7], dtype=int),
         carrying_capacity=None,
-        density_dependence="posthoc_cap",
+        density_dependence=DensityDependenceConfig(kind="posthoc_cap"),
         reproduction_stages=[1],
         male_birth_prop=0.5,
     )

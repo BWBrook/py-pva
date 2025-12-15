@@ -47,6 +47,9 @@ class VitalRates:
     male_fertility: np.ndarray
     env_sd_survival: float = 0.0
     env_sd_fertility: float = 0.0
+    env_corr_survival: np.ndarray | None = None
+    env_corr_fertility: np.ndarray | None = None
+    env_rho_surv_fertility: float = 0.0
 
     @property
     def classes(self) -> int:
@@ -61,6 +64,9 @@ class VitalRates:
         male_fertility: np.ndarray,
         env_sd_survival: float = 0.0,
         env_sd_fertility: float = 0.0,
+        env_corr_survival: np.ndarray | None = None,
+        env_corr_fertility: np.ndarray | None = None,
+        env_rho_surv_fertility: float = 0.0,
     ) -> VitalRates:
         """Create an age-structured VitalRates where survivors shift forward with a plus-group."""
         f_surv = np.asarray(female_survival, dtype=float)
@@ -93,40 +99,67 @@ class VitalRates:
             male_fertility=m_fert,
             env_sd_survival=float(env_sd_survival),
             env_sd_fertility=float(env_sd_fertility),
+            env_corr_survival=env_corr_survival,
+            env_corr_fertility=env_corr_fertility,
+            env_rho_surv_fertility=float(env_rho_surv_fertility),
         )
 
     def apply_environmental_noise(
         self, rng: np.random.Generator
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """Return transition matrices and fertility arrays with environmental noise applied."""
+        """Return transition matrices and fertility arrays with environmental noise applied.
+
+        Environmental noise is implemented as a multivariate normal deviate applied as a
+        *multiplicative* factor to:
+
+        - survival-by-origin-class (transition-matrix columns), and
+        - fertility-by-class.
+
+        Correlation is controlled by optional correlation matrices stored on this object.
+        If both `env_sd_survival` and `env_sd_fertility` are 0, the method still draws the
+        underlying random deviates to keep RNG streams aligned across scenario comparisons
+        (the multipliers collapse to 1.0 when SDs are 0).
+        """
         f_T = self.female_transition_matrix
         m_T = self.male_transition_matrix
         f_fert = self.female_fertility
         m_fert = self.male_fertility
 
-        if self.env_sd_survival > 0.0:
-            # Apply one multiplicative deviate per origin class (per column), preserving
-            # within-column transition proportions and ensuring column sums remain <= 1.
-            n = int(f_T.shape[1])
-            f_noise = np.clip(rng.normal(1.0, self.env_sd_survival, size=n), 0.0, None)
-            m_noise = np.clip(rng.normal(1.0, self.env_sd_survival, size=n), 0.0, None)
+        n = int(f_T.shape[1])
+        corr_surv = self.env_corr_survival
+        corr_fert = self.env_corr_fertility
+        if corr_surv is None:
+            corr_surv = np.eye(n, dtype=float)
+        if corr_fert is None:
+            corr_fert = np.eye(n, dtype=float)
 
-            f_T2 = f_T * f_noise[None, :]
-            m_T2 = m_T * m_noise[None, :]
-            f_T2 = _clip_transition_columns_to_one(f_T2)
-            m_T2 = _clip_transition_columns_to_one(m_T2)
-        else:
-            f_T2 = f_T
-            m_T2 = m_T
+        rho = float(self.env_rho_surv_fertility)
+        joint = np.block(
+            [
+                [corr_surv, rho * np.eye(n, dtype=float)],
+                [rho * np.eye(n, dtype=float), corr_fert],
+            ]
+        )
 
-        if self.env_sd_fertility > 0.0:
-            n = int(f_fert.shape[0])
-            noise = np.clip(rng.normal(1.0, self.env_sd_fertility, size=n), 0.0, None)
-            f_fert2 = np.clip(f_fert * noise, 0.0, None)
-            m_fert2 = np.clip(m_fert * noise, 0.0, None)
-        else:
-            f_fert2 = f_fert
-            m_fert2 = m_fert
+        # Draw correlated standard normals.
+        z = rng.normal(0.0, 1.0, size=2 * n)
+        try:
+            chol = np.linalg.cholesky(joint + (1e-12 * np.eye(2 * n)))
+        except np.linalg.LinAlgError:
+            # Be robust to tiny numerical issues; configs should validate PSD, so this
+            # should only happen due to floating point noise.
+            chol = np.linalg.cholesky(joint + (1e-8 * np.eye(2 * n)))
+        corr_z = chol @ z
+        z_surv = corr_z[:n]
+        z_fert = corr_z[n:]
+
+        surv_mult = np.clip(1.0 + float(self.env_sd_survival) * z_surv, 0.0, None)
+        fert_mult = np.clip(1.0 + float(self.env_sd_fertility) * z_fert, 0.0, None)
+
+        f_T2 = _clip_transition_columns_to_one(f_T * surv_mult[None, :])
+        m_T2 = _clip_transition_columns_to_one(m_T * surv_mult[None, :])
+        f_fert2 = np.clip(f_fert * fert_mult, 0.0, None)
+        m_fert2 = np.clip(m_fert * fert_mult, 0.0, None)
 
         return f_T2, m_T2, f_fert2, m_fert2
 
@@ -152,6 +185,9 @@ class VitalRates:
             male_fertility=m_fert,
             env_sd_survival=self.env_sd_survival,
             env_sd_fertility=self.env_sd_fertility,
+            env_corr_survival=self.env_corr_survival,
+            env_corr_fertility=self.env_corr_fertility,
+            env_rho_surv_fertility=self.env_rho_surv_fertility,
         )
 
     def apply_multipliers(
@@ -191,6 +227,9 @@ class VitalRates:
             male_fertility=m_fert,
             env_sd_survival=self.env_sd_survival if keep_env_sd else 0.0,
             env_sd_fertility=self.env_sd_fertility if keep_env_sd else 0.0,
+            env_corr_survival=self.env_corr_survival if keep_env_sd else None,
+            env_corr_fertility=self.env_corr_fertility if keep_env_sd else None,
+            env_rho_surv_fertility=self.env_rho_surv_fertility if keep_env_sd else 0.0,
         )
 
     def normalized_transitions(self) -> tuple[np.ndarray, np.ndarray]:

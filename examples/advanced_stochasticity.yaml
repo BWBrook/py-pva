@@ -1,0 +1,111 @@
+# Advanced stochasticity + density dependence example (schema v8).
+#
+# Demonstrates:
+# - density dependence (Beverton-Holt-like vital-rate scaling)
+# - Allee effects / depensation
+# - environmental covariance among vital-rate deviations
+# - time trends / regime shifts (step change in K; linear survival trend)
+# - catastrophe system v2 (multi-year die-off + modifiers + bonanza)
+schema_version: 8
+
+simulation:
+  time_steps: 50
+  replicates: 50
+  quasi_extinction:
+    criterion: any
+    total: 20
+    female: null
+    male: null
+  demo_noise: true
+  env_noise: true
+  seed: 777
+  time_step_unit: years
+  time_step_length: 1.0
+
+model:
+  structure:
+    kind: age
+
+  trends:
+    carrying_capacity_multiplier:
+      kind: step
+      steps:
+        - time_step: 25
+          multiplier: 0.7
+    survival_multiplier:
+      kind: linear
+      start_time_step: 0
+      end_time_step: 50
+      start_multiplier: 1.0
+      end_multiplier: 0.9
+    fertility_multiplier:
+      kind: none
+
+  vital_rates:
+    female_survival: [0.60, 0.80, 0.70, 0.50]
+    male_survival: [0.60, 0.80, 0.70, 0.50]
+    female_fertility: [0.0, 1.2, 1.5, 0.2]
+    male_fertility: [0.0, 0.0, 0.0, 0.0]
+    env_sd_survival: 0.10
+    env_sd_fertility: 0.15
+    env_correlation:
+      survival:
+        - [1.0, 0.6, 0.6, 0.6]
+        - [0.6, 1.0, 0.6, 0.6]
+        - [0.6, 0.6, 1.0, 0.6]
+        - [0.6, 0.6, 0.6, 1.0]
+      fertility:
+        - [1.0, 0.8, 0.8, 0.8]
+        - [0.8, 1.0, 0.8, 0.8]
+        - [0.8, 0.8, 1.0, 0.8]
+        - [0.8, 0.8, 0.8, 1.0]
+      survival_fertility_rho: 0.3
+
+  population:
+    initial_females: [30, 20, 0, 0]
+    initial_males: [30, 20, 0, 0]
+    carrying_capacity: 200
+    density_dependence:
+      kind: beverton_holt
+      apply_to: fertility
+      alpha: 4.0
+      theta: 1.0
+    allee:
+      enabled: true
+      kind: saturating
+      threshold: 50.0
+      exponent: 2.0
+      apply_to: fertility
+    reproduction_age: 1
+    male_birth_prop: 0.5
+
+  actions: []
+
+  catastrophe:
+    events:
+      - id: multi_year_dieoff
+        probability: 0.08
+        duration: {dist: geometric, p: 0.5, max_duration: 5}
+        scope: global
+        mortality_rate: 0.30
+      - id: drought
+        probability: 0.05
+        duration: {dist: fixed, value: 2}
+        scope: global
+        survival_multiplier: 0.80
+        fertility_multiplier: 0.70
+      - id: bonanza
+        probability: 0.03
+        duration: {dist: fixed, value: 1}
+        scope: global
+        fertility_multiplier: 1.40
+
+outputs:
+  make_plots: true
+
+uncertainty:
+  enabled: false
+  survival_multiplier: {dist: fixed, value: 1.0}
+  fertility_multiplier: {dist: fixed, value: 1.0}
+  carrying_capacity_multiplier: {dist: fixed, value: 1.0}
+

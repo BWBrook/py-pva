@@ -87,11 +87,11 @@ The long-run goal is a credible open-source replacement for mainstream PVA workf
 
 ## Advanced stochasticity + density dependence (0.6.x line)
 
-- [ ] **WP-040**: Density dependence library (multiple functions; stage/age-specific; documented)
-- [ ] **WP-041**: Environmental covariance (correlated vital-rate variation; correlation matrices)
-- [ ] **WP-042**: Time trends and regime shifts (K trends, vital-rate trends, step-change scenarios)
-- [ ] **WP-043**: Catastrophe system v2 (multiple types, duration, bonanzas, correlation across patches)
-- [ ] **WP-044**: Allee effects / depensation options (simple, documented, tested)
+- [x] **WP-040**: Density dependence library (multiple functions; stage/age-specific; documented)
+- [x] **WP-041**: Environmental covariance (correlated vital-rate variation; correlation matrices)
+- [x] **WP-042**: Time trends and regime shifts (K trends, vital-rate trends, step-change scenarios)
+- [x] **WP-043**: Catastrophe system v2 (multiple types, duration, bonanzas, correlation across patches)
+- [x] **WP-044**: Allee effects / depensation options (simple, documented, tested)
 
 ## Genetics (optional module, off by default) (0.7.x line)
 

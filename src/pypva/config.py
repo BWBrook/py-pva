@@ -18,7 +18,7 @@ class ConfigError(ValueError):
     """Raised when a configuration file is invalid."""
 
 
-CURRENT_SCHEMA_VERSION = 7
+CURRENT_SCHEMA_VERSION = 8
 
 
 def _require(condition: bool, message: str) -> None:
@@ -62,6 +62,65 @@ def _as_list_strs(value: Any, *, context: str) -> list[str]:
 
 
 @dataclass(frozen=True, slots=True)
+class EnvironmentalCorrelationConfig:
+    """Environmental correlation among vital-rate multipliers.
+
+    This controls correlation among the *environmental noise deviates* applied when
+    `simulation.env_noise` is enabled and `env_sd_survival` / `env_sd_fertility` are non-zero.
+
+    - `survival` is a correlation matrix over origin classes (transition-matrix columns).
+    - `fertility` is a correlation matrix over fertility classes.
+    - `survival_fertility_rho` correlates survival and fertility deviations for the
+      *same* class index via a simple block correlation (cross-block is `rho * I`).
+
+    If a matrix is omitted, the identity matrix is used (independent components).
+    """
+
+    survival: list[list[float]] | None = None
+    fertility: list[list[float]] | None = None
+    survival_fertility_rho: float = 0.0
+
+    def validate(self, *, classes: int) -> None:
+        n = int(classes)
+        _require(
+            -1.0 <= float(self.survival_fertility_rho) <= 1.0,
+            "env_correlation: survival_fertility_rho must be in [-1, 1]",
+        )
+
+        def _validate_corr(mat: list[list[float]] | None, *, name: str) -> None:
+            if mat is None:
+                return
+            _require(
+                len(mat) == n and all(len(row) == n for row in mat),
+                f"env_correlation.{name}: must be {n}x{n}",
+            )
+            arr = np.asarray(mat, dtype=float)
+            _require(bool(np.isfinite(arr).all()), f"env_correlation.{name}: must be finite")
+            _require(
+                bool((arr >= -1.0).all()) and bool((arr <= 1.0).all()),
+                f"env_correlation.{name}: entries must be in [-1,1]",
+            )
+            _require(
+                bool(np.allclose(arr, arr.T, atol=1e-8)),
+                f"env_correlation.{name}: must be symmetric",
+            )
+            _require(
+                bool(np.allclose(np.diag(arr), 1.0, atol=1e-8)),
+                f"env_correlation.{name}: diagonal must be 1",
+            )
+            # PSD check (allow small jitter for numerical robustness).
+            try:
+                np.linalg.cholesky(arr + (1e-12 * np.eye(n)))
+            except np.linalg.LinAlgError as exc:
+                raise ConfigError(
+                    f"env_correlation.{name}: matrix must be positive semidefinite"
+                ) from exc
+
+        _validate_corr(self.survival, name="survival")
+        _validate_corr(self.fertility, name="fertility")
+
+
+@dataclass(frozen=True, slots=True)
 class AgeVitalRatesConfig:
     female_survival: list[float]
     male_survival: list[float]
@@ -69,6 +128,9 @@ class AgeVitalRatesConfig:
     male_fertility: list[float]
     env_sd_survival: float = 0.0
     env_sd_fertility: float = 0.0
+    env_correlation: EnvironmentalCorrelationConfig = dataclasses.field(
+        default_factory=EnvironmentalCorrelationConfig
+    )
 
     def validate(self) -> None:
         n = len(self.female_survival)
@@ -88,6 +150,7 @@ class AgeVitalRatesConfig:
             _require(r >= 0.0, f"model.vital_rates: female_fertility[{i}] must be >= 0")
         for i, r in enumerate(self.male_fertility):
             _require(r >= 0.0, f"model.vital_rates: male_fertility[{i}] must be >= 0")
+        self.env_correlation.validate(classes=n)
 
     def to_vital_rates(self) -> VitalRates:
         from .model.vital_rates import VitalRates
@@ -99,6 +162,17 @@ class AgeVitalRatesConfig:
             male_fertility=np.asarray(self.male_fertility, dtype=float),
             env_sd_survival=float(self.env_sd_survival),
             env_sd_fertility=float(self.env_sd_fertility),
+            env_corr_survival=(
+                np.asarray(self.env_correlation.survival, dtype=float)
+                if self.env_correlation.survival is not None
+                else None
+            ),
+            env_corr_fertility=(
+                np.asarray(self.env_correlation.fertility, dtype=float)
+                if self.env_correlation.fertility is not None
+                else None
+            ),
+            env_rho_surv_fertility=float(self.env_correlation.survival_fertility_rho),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -135,6 +209,9 @@ class StageVitalRatesConfig:
     male_fertility: list[float]
     env_sd_survival: float = 0.0
     env_sd_fertility: float = 0.0
+    env_correlation: EnvironmentalCorrelationConfig = dataclasses.field(
+        default_factory=EnvironmentalCorrelationConfig
+    )
 
     def validate(self) -> None:
         n = len(self.female_transition_matrix)
@@ -185,6 +262,7 @@ class StageVitalRatesConfig:
             _require(r >= 0.0, f"model.vital_rates: female_fertility[{i}] must be >= 0")
         for i, r in enumerate(self.male_fertility):
             _require(r >= 0.0, f"model.vital_rates: male_fertility[{i}] must be >= 0")
+        self.env_correlation.validate(classes=n)
 
     def to_vital_rates(self) -> VitalRates:
         from .model.vital_rates import VitalRates
@@ -196,6 +274,17 @@ class StageVitalRatesConfig:
             male_fertility=np.asarray(self.male_fertility, dtype=float),
             env_sd_survival=float(self.env_sd_survival),
             env_sd_fertility=float(self.env_sd_fertility),
+            env_corr_survival=(
+                np.asarray(self.env_correlation.survival, dtype=float)
+                if self.env_correlation.survival is not None
+                else None
+            ),
+            env_corr_fertility=(
+                np.asarray(self.env_correlation.fertility, dtype=float)
+                if self.env_correlation.fertility is not None
+                else None
+            ),
+            env_rho_surv_fertility=float(self.env_correlation.survival_fertility_rho),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -216,11 +305,116 @@ class StructureConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class DensityDependenceConfig:
+    """Density dependence / carrying-capacity feedback configuration.
+
+    Semantics:
+
+    - `posthoc_cap` (default): no vital-rate modification; apply strict `total <= K` at the end.
+    - `births_cap`: limit births to remaining capacity after survival.
+    - `beverton_holt`, `ricker`, `theta_logistic`: compute a multiplier based on
+      density `N/K` and apply it to survival and/or fertility (still with a final strict
+      `total <= K` safeguard).
+
+    Stage/age-specific targeting:
+    - `survival_classes` applies to origin classes (transition-matrix columns).
+    - `fertility_classes` applies to per-class fertility rates.
+    """
+
+    kind: str = "posthoc_cap"
+    apply_to: str = "fertility"  # fertility|survival|both
+    alpha: float = 1.0
+    theta: float = 1.0
+    survival_classes: list[int] | None = None
+    fertility_classes: list[int] | None = None
+
+    def validate(self, *, classes: int) -> None:
+        allowed = {"posthoc_cap", "births_cap", "beverton_holt", "ricker", "theta_logistic"}
+        _require(
+            self.kind in allowed,
+            f"model.population.density_dependence.kind must be one of {sorted(allowed)}",
+        )
+        _require(
+            self.apply_to in {"fertility", "survival", "both"},
+            "model.population.density_dependence.apply_to must be fertility|survival|both",
+        )
+        _require(float(self.alpha) > 0.0, "model.population.density_dependence.alpha must be > 0")
+        _require(float(self.theta) > 0.0, "model.population.density_dependence.theta must be > 0")
+        if self.survival_classes is not None:
+            _require(
+                len(self.survival_classes) > 0,
+                "model.population.density_dependence.survival_classes must be non-empty when set",
+            )
+            for i in self.survival_classes:
+                _require(0 <= int(i) < classes, "density_dependence: survival_classes out of range")
+        if self.fertility_classes is not None:
+            _require(
+                len(self.fertility_classes) > 0,
+                "model.population.density_dependence.fertility_classes must be non-empty when set",
+            )
+            for i in self.fertility_classes:
+                _require(
+                    0 <= int(i) < classes, "density_dependence: fertility_classes out of range"
+                )
+
+
+@dataclass(frozen=True, slots=True)
+class AlleeEffectConfig:
+    """Optional low-density depensation (Allee effect) configuration.
+
+    Implemented model:
+
+    - `kind: saturating` uses a saturating multiplier:
+
+      m(N) = N^k / (N^k + A^k)
+
+      where `A` is `threshold` and `k` is `exponent`. This yields m(0)=0,
+      m(A)=0.5, and m(N)->1 as N grows.
+    """
+
+    enabled: bool = False
+    kind: str = "saturating"
+    threshold: float = 0.0
+    exponent: float = 1.0
+    apply_to: str = "fertility"  # fertility|survival|both
+    survival_classes: list[int] | None = None
+    fertility_classes: list[int] | None = None
+
+    def validate(self, *, classes: int) -> None:
+        if not self.enabled:
+            return
+        _require(self.kind in {"saturating"}, "allee.kind must be 'saturating'")
+        _require(float(self.threshold) > 0.0, "allee.threshold must be > 0 when enabled")
+        _require(float(self.exponent) > 0.0, "allee.exponent must be > 0 when enabled")
+        _require(
+            self.apply_to in {"fertility", "survival", "both"},
+            "allee.apply_to must be fertility|survival|both",
+        )
+        if self.survival_classes is not None:
+            _require(
+                len(self.survival_classes) > 0,
+                "allee.survival_classes must be non-empty when set",
+            )
+            for i in self.survival_classes:
+                _require(0 <= int(i) < classes, "allee: survival_classes out of range")
+        if self.fertility_classes is not None:
+            _require(
+                len(self.fertility_classes) > 0,
+                "allee.fertility_classes must be non-empty when set",
+            )
+            for i in self.fertility_classes:
+                _require(0 <= int(i) < classes, "allee: fertility_classes out of range")
+
+
+@dataclass(frozen=True, slots=True)
 class PopulationConfig:
     initial_females: list[int]
     initial_males: list[int]
     carrying_capacity: int | None = None
-    density_dependence: str = "posthoc_cap"
+    density_dependence: DensityDependenceConfig = dataclasses.field(
+        default_factory=DensityDependenceConfig
+    )
+    allee: AlleeEffectConfig = dataclasses.field(default_factory=AlleeEffectConfig)
     reproduction_age: int = 1
     reproduction_stages: list[int] | None = None
     male_birth_prop: float = 0.5
@@ -240,10 +434,8 @@ class PopulationConfig:
             _require(v >= 0, f"model.population: initial_males[{i}] must be >= 0")
         if self.carrying_capacity is not None:
             _require(self.carrying_capacity > 0, "model.population: carrying_capacity must be > 0")
-        _require(
-            self.density_dependence in {"posthoc_cap", "births_cap"},
-            "model.population: density_dependence must be one of: posthoc_cap, births_cap",
-        )
+        self.density_dependence.validate(classes=age_classes)
+        self.allee.validate(classes=age_classes)
         _require(
             self.reproduction_stages is None or len(self.reproduction_stages) > 0,
             "model.population: reproduction_stages must be a non-empty list when provided",
@@ -266,55 +458,260 @@ class PopulationConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class CatastropheConfig:
-    probability: float = 0.0
-    mortality_rate: float = 0.0
+class TrendStepConfig:
+    time_step: int
+    multiplier: float
 
-    def validate(self) -> None:
-        _require(0.0 <= self.probability <= 1.0, "model.catastrophe: probability must be in [0, 1]")
-        _require(
-            0.0 <= self.mortality_rate <= 1.0, "model.catastrophe: mortality_rate must be in [0, 1]"
-        )
-
-    def is_enabled(self) -> bool:
-        return self.probability > 0.0 and self.mortality_rate > 0.0
+    def validate(self, *, context: str) -> None:
+        _require(int(self.time_step) >= 0, f"{context}: time_step must be >= 0")
+        _require(float(self.multiplier) > 0.0, f"{context}: multiplier must be > 0")
 
 
 @dataclass(frozen=True, slots=True)
-class RegionalCatastropheConfig:
-    name: str
-    patches: list[str]
-    probability: float
-    mortality_rate: float
+class TimeTrendConfig:
+    """Time-dependent multiplicative modifiers for model parameters.
 
-    def validate(self, *, available_patches: set[str]) -> None:
+    Supported kinds:
+
+    - `none`: always 1.0
+    - `step`: piecewise-constant step changes (last value wins)
+    - `linear`: linear change from `start_multiplier` to `end_multiplier` over a time-step window
+
+    These multipliers are applied multiplicatively to the relevant parameter at each time step.
+    """
+
+    kind: str = "none"  # none|step|linear
+    steps: list[TrendStepConfig] = dataclasses.field(default_factory=list)
+
+    start_time_step: int | None = None
+    end_time_step: int | None = None
+    start_multiplier: float | None = None
+    end_multiplier: float | None = None
+
+    def validate(self, *, context: str) -> None:
         _require(
-            str(self.name).strip() != "",
-            "model.metapopulation.regional_catastrophes: name must be non-empty",
+            self.kind in {"none", "step", "linear"}, f"{context}: kind must be none|step|linear"
         )
+        if self.kind == "none":
+            return
+
+        if self.kind == "step":
+            _require(len(self.steps) > 0, f"{context}: steps must be non-empty when kind=step")
+            seen: set[int] = set()
+            for i, s in enumerate(self.steps):
+                s.validate(context=f"{context}.steps[{i}]")
+                if s.time_step in seen:
+                    raise ConfigError(f"{context}: duplicate step time_step")
+                seen.add(int(s.time_step))
+            return
+
+        # linear
         _require(
-            len(self.patches) > 0,
-            "model.metapopulation.regional_catastrophes: patches must be a non-empty list",
+            self.start_time_step is not None
+            and self.end_time_step is not None
+            and self.start_multiplier is not None
+            and self.end_multiplier is not None,
+            f"{context}: linear trend requires start/end time steps and multipliers",
         )
-        if len(set(self.patches)) != len(self.patches):
-            raise ConfigError(
-                "model.metapopulation.regional_catastrophes: patches must not repeat within a "
-                "region"
+        assert self.start_time_step is not None
+        assert self.end_time_step is not None
+        assert self.start_multiplier is not None
+        assert self.end_multiplier is not None
+        _require(int(self.start_time_step) >= 0, f"{context}: start_time_step must be >= 0")
+        _require(
+            int(self.end_time_step) >= int(self.start_time_step),
+            f"{context}: end_time_step must be >= start_time_step",
+        )
+        _require(float(self.start_multiplier) > 0.0, f"{context}: start_multiplier must be > 0")
+        _require(float(self.end_multiplier) > 0.0, f"{context}: end_multiplier must be > 0")
+
+    def multiplier_for_time_step(self, time_step: int) -> float:
+        t = int(time_step)
+        if self.kind == "none":
+            return 1.0
+        if self.kind == "step":
+            active = 1.0
+            for s in sorted(self.steps, key=lambda x: int(x.time_step)):
+                if int(s.time_step) <= t:
+                    active = float(s.multiplier)
+                else:
+                    break
+            return float(active)
+
+        # linear
+        assert self.start_time_step is not None
+        assert self.end_time_step is not None
+        assert self.start_multiplier is not None
+        assert self.end_multiplier is not None
+        t0 = int(self.start_time_step)
+        t1 = int(self.end_time_step)
+        a0 = float(self.start_multiplier)
+        a1 = float(self.end_multiplier)
+        if t <= t0:
+            return a0
+        if t >= t1:
+            return a1
+        # interpolate
+        frac = float(t - t0) / float(max(1, t1 - t0))
+        return a0 + frac * (a1 - a0)
+
+
+@dataclass(frozen=True, slots=True)
+class TimeTrendsConfig:
+    """Global time-varying multipliers (applied to all patches in metapop runs)."""
+
+    survival_multiplier: TimeTrendConfig = dataclasses.field(default_factory=TimeTrendConfig)
+    fertility_multiplier: TimeTrendConfig = dataclasses.field(default_factory=TimeTrendConfig)
+    carrying_capacity_multiplier: TimeTrendConfig = dataclasses.field(
+        default_factory=TimeTrendConfig
+    )
+
+    def validate(self) -> None:
+        self.survival_multiplier.validate(context="model.trends.survival_multiplier")
+        self.fertility_multiplier.validate(context="model.trends.fertility_multiplier")
+        self.carrying_capacity_multiplier.validate(
+            context="model.trends.carrying_capacity_multiplier"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class DurationDistributionConfig:
+    """Positive integer duration distribution for multi-year events."""
+
+    dist: str = "fixed"  # fixed|geometric|uniform_int
+    value: int = 1
+    p: float = 1.0  # geometric parameter
+    low: int = 1
+    high: int = 1
+    max_duration: int | None = None
+
+    def validate(self, *, context: str) -> None:
+        _require(
+            self.dist in {"fixed", "geometric", "uniform_int"},
+            f"{context}: dist must be fixed|geometric|uniform_int",
+        )
+        if self.dist == "fixed":
+            _require(int(self.value) >= 1, f"{context}: value must be >= 1")
+            return
+        if self.dist == "geometric":
+            _require(0.0 < float(self.p) <= 1.0, f"{context}: p must be in (0, 1]")
+            if self.max_duration is not None:
+                _require(int(self.max_duration) >= 1, f"{context}: max_duration must be >= 1")
+            return
+        # uniform_int
+        _require(int(self.low) >= 1, f"{context}: low must be >= 1")
+        _require(int(self.high) >= int(self.low), f"{context}: high must be >= low")
+
+
+@dataclass(frozen=True, slots=True)
+class CatastropheEventConfig:
+    id: str
+    probability: float
+    duration: DurationDistributionConfig = dataclasses.field(
+        default_factory=DurationDistributionConfig
+    )
+    scope: str = "global"  # global|regional|local
+    patches: list[str] | None = None  # required when scope=regional
+
+    # Effects (multiplicative vital-rate modifiers and/or additive mortality).
+    survival_multiplier: float = 1.0
+    fertility_multiplier: float = 1.0
+    carrying_capacity_multiplier: float = 1.0
+    mortality_rate: float = 0.0
+
+    def validate(self, *, context: str, available_patches: set[str] | None) -> None:
+        _require(str(self.id).strip() != "", f"{context}: id must be non-empty")
+        _require(0.0 <= float(self.probability) <= 1.0, f"{context}: probability must be in [0, 1]")
+        _require(
+            self.scope in {"global", "regional", "local"},
+            f"{context}: scope must be global|regional|local",
+        )
+        self.duration.validate(context=f"{context}.duration")
+
+        if self.scope in {"regional", "local"}:
+            _require(
+                available_patches is not None,
+                f"{context}: scope={self.scope!r} is only valid for metapopulation configs",
             )
-        missing = set(self.patches) - set(available_patches)
-        if missing:
-            missing_str = ", ".join(sorted(missing))
-            raise ConfigError(
-                f"model.metapopulation.regional_catastrophes: unknown patch names: {missing_str}"
+
+        if self.scope == "regional":
+            _require(
+                self.patches is not None and len(self.patches) > 0,
+                f"{context}: patches must be a non-empty list when scope=regional",
             )
+            assert self.patches is not None
+            if len(set(self.patches)) != len(self.patches):
+                raise ConfigError(f"{context}: patches must not repeat")
+            assert available_patches is not None
+            missing = set(self.patches) - set(available_patches)
+            if missing:
+                missing_str = ", ".join(sorted(missing))
+                raise ConfigError(f"{context}: unknown patch names: {missing_str}")
+        else:
+            _require(self.patches is None, f"{context}: patches is only valid when scope=regional")
+
         _require(
-            0.0 <= self.probability <= 1.0,
-            "regional catastrophe: probability must be in [0, 1]",
+            float(self.survival_multiplier) >= 0.0, f"{context}: survival_multiplier must be >= 0"
         )
         _require(
-            0.0 <= self.mortality_rate <= 1.0,
-            "regional catastrophe: mortality_rate must be in [0, 1]",
+            float(self.fertility_multiplier) >= 0.0, f"{context}: fertility_multiplier must be >= 0"
         )
+        _require(
+            float(self.carrying_capacity_multiplier) > 0.0,
+            f"{context}: carrying_capacity_multiplier must be > 0",
+        )
+        _require(
+            0.0 <= float(self.mortality_rate) <= 1.0, f"{context}: mortality_rate must be in [0, 1]"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CatastropheConfig:
+    """Catastrophe system v2: multiple event types, duration, and correlation.
+
+    Catastrophes are modeled as one or more event definitions. Each event can:
+
+    - apply per-step multipliers to survival and/or fertility (including bonanzas > 1.0), and/or
+    - apply additional post-demography mortality (`mortality_rate`).
+
+    Events can be:
+
+    - `global`: shared across all patches (or the single population)
+    - `regional`: shared across a configured subset of patches (metapop only)
+    - `local`: independent per patch (metapop only)
+    """
+
+    events: list[CatastropheEventConfig] = dataclasses.field(default_factory=list)
+
+    def validate(self, *, available_patches: set[str] | None) -> None:
+        seen: set[str] = set()
+        for i, e in enumerate(self.events):
+            if e.id in seen:
+                raise ConfigError("model.catastrophe.events: ids must be unique")
+            seen.add(e.id)
+            e.validate(
+                context=f"model.catastrophe.events[{i}]", available_patches=available_patches
+            )
+
+        # Keep the metapopulation "regional event" semantics unambiguous by disallowing
+        # overlapping regional patch groups (a patch must belong to at most one region).
+        if available_patches is not None:
+            used: set[str] = set()
+            for e in self.events:
+                if e.scope != "regional":
+                    continue
+                assert e.patches is not None
+                overlap = used.intersection(set(e.patches))
+                if overlap:
+                    overlap_str = ", ".join(sorted(overlap))
+                    raise ConfigError(
+                        "model.catastrophe.events: regional event patch groups must not overlap; "
+                        f"overlap: {overlap_str}"
+                    )
+                used.update(e.patches)
+
+    def is_enabled(self) -> bool:
+        return len(self.events) > 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -418,7 +815,6 @@ class MetapopulationConfig:
     patches: list[PatchConfig]
     dispersal: DispersalConfig
     env_correlation: float = 0.0
-    regional_catastrophes: list[RegionalCatastropheConfig] = dataclasses.field(default_factory=list)
 
     def validate(self, *, age_classes: int) -> None:
         _require(len(self.patches) > 0, "model.metapopulation: must define at least one patch")
@@ -434,18 +830,6 @@ class MetapopulationConfig:
             0.0 <= float(self.env_correlation) <= 1.0,
             "model.metapopulation.env_correlation must be in [0, 1]",
         )
-        available = {p.name for p in self.patches}
-        used: set[str] = set()
-        for rc in self.regional_catastrophes:
-            rc.validate(available_patches=available)
-            overlap = used.intersection(set(rc.patches))
-            if overlap:
-                overlap_str = ", ".join(sorted(overlap))
-                raise ConfigError(
-                    "model.metapopulation.regional_catastrophes: regions must not overlap; "
-                    f"overlap: {overlap_str}"
-                )
-            used.update(rc.patches)
 
 
 @dataclass(frozen=True, slots=True)
@@ -731,13 +1115,14 @@ class ModelConfig:
     population: PopulationConfig | None = None
     metapopulation: MetapopulationConfig | None = None
     structure: StructureConfig = dataclasses.field(default_factory=StructureConfig)
+    trends: TimeTrendsConfig = dataclasses.field(default_factory=TimeTrendsConfig)
     catastrophe: CatastropheConfig = dataclasses.field(default_factory=CatastropheConfig)
     actions: list[ActionConfig] = dataclasses.field(default_factory=list)
 
     def validate(self) -> None:
         self.structure.validate()
         self.vital_rates.validate()
-        self.catastrophe.validate()
+        self.trends.validate()
         if self.structure.kind == "age":
             if not isinstance(self.vital_rates, AgeVitalRatesConfig):
                 raise ConfigError(
@@ -752,6 +1137,10 @@ class ModelConfig:
             classes = len(self.vital_rates.female_transition_matrix)
 
         self._validate_population_mode(classes=classes)
+        available_patches: set[str] | None = None
+        if self.metapopulation is not None:
+            available_patches = {p.name for p in self.metapopulation.patches}
+        self.catastrophe.validate(available_patches=available_patches)
         self._validate_actions(classes=classes)
 
     def classes(self) -> int:
@@ -926,6 +1315,7 @@ class PVAConfig:
     def to_dict(self) -> dict[str, Any]:
         model: dict[str, Any] = {
             "structure": dataclasses.asdict(self.model.structure),
+            "trends": dataclasses.asdict(self.model.trends),
             "vital_rates": self.model.vital_rates.to_dict(),
             "catastrophe": dataclasses.asdict(self.model.catastrophe),
             "actions": [dataclasses.asdict(a) for a in self.model.actions],
@@ -1033,10 +1423,20 @@ def _from_legacy_dict(data: dict[str, Any]) -> PVAConfig:
         initial_males=_as_list_ints(data.get("initial_males", []), context="initial_males"),
         carrying_capacity=data.get("carrying_capacity"),
     )
-    cat = CatastropheConfig(
-        probability=float(data.get("catastrophe_prob", 0.0)),
-        mortality_rate=float(data.get("catastrophe_mort", 0.0)),
-    )
+    legacy_prob = float(data.get("catastrophe_prob", 0.0))
+    legacy_mort = float(data.get("catastrophe_mort", 0.0))
+    events: list[CatastropheEventConfig] = []
+    if legacy_prob > 0.0 or legacy_mort > 0.0:
+        events.append(
+            CatastropheEventConfig(
+                id="legacy_catastrophe",
+                probability=legacy_prob,
+                duration=DurationDistributionConfig(dist="fixed", value=1),
+                scope="global",
+                mortality_rate=legacy_mort,
+            )
+        )
+    cat = CatastropheConfig(events=events)
     model = ModelConfig(vital_rates=vital, population=pop, catastrophe=cat)
     sim = SimulationConfig(
         time_steps=int(data.get("years", 100)),
@@ -1232,6 +1632,93 @@ def _migrate_v6_to_v7(data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _migrate_v7_to_v8(data: dict[str, Any]) -> dict[str, Any]:
+    """Migrate schema v7 -> v8.
+
+    v8 introduces:
+
+    - structured density dependence and Allee effect configuration (`model.population.*`)
+    - environmental correlation matrices for vital-rate noise (`model.vital_rates.env_correlation`)
+    - time-trend modifiers (`model.trends`)
+    - catastrophe system v2 (`model.catastrophe.events`)
+
+    Existing configs remain valid; new fields default to “off” semantics.
+
+    This migration also moves v7 metapopulation regional catastrophes into the v8
+    catastrophe event list.
+    """
+    out: dict[str, Any] = dict(data)
+    out["schema_version"] = 8
+
+    model = out.get("model", {})
+    if model is None:
+        model = {}
+    if not isinstance(model, dict):
+        raise ConfigError("model: expected a mapping")
+    model = dict(model)
+
+    meta = model.get("metapopulation")
+    if isinstance(meta, dict) and "regional_catastrophes" in meta:
+        regional_raw = meta.get("regional_catastrophes", [])
+        if regional_raw is None:
+            regional_raw = []
+        if not isinstance(regional_raw, list):
+            raise ConfigError("model.metapopulation.regional_catastrophes: expected a list")
+
+        cat = model.get("catastrophe", {})
+        if cat is None:
+            cat = {}
+        if not isinstance(cat, dict):
+            raise ConfigError("model.catastrophe: expected a mapping")
+        cat = dict(cat)
+
+        events_raw = cat.get("events", [])
+        if events_raw is None:
+            events_raw = []
+        if not isinstance(events_raw, list):
+            raise ConfigError("model.catastrophe.events: expected a list")
+        events = list(events_raw)
+
+        existing_ids = {str(e.get("id")) for e in events if isinstance(e, dict)}
+        for i, rc_raw in enumerate(regional_raw):
+            if not isinstance(rc_raw, dict):
+                raise ConfigError(
+                    f"model.metapopulation.regional_catastrophes[{i}]: expected a mapping"
+                )
+            name = str(rc_raw.get("name", f"region_{i + 1}")).strip() or f"region_{i + 1}"
+            base_id = f"regional_{name}"
+            event_id = base_id
+            suffix = 2
+            while event_id in existing_ids:
+                event_id = f"{base_id}_{suffix}"
+                suffix += 1
+            existing_ids.add(event_id)
+
+            events.append(
+                {
+                    "id": event_id,
+                    "probability": float(rc_raw.get("probability", 0.0)),
+                    "duration": {"dist": "fixed", "value": 1},
+                    "scope": "regional",
+                    "patches": rc_raw.get("patches", []),
+                    "survival_multiplier": 1.0,
+                    "fertility_multiplier": 1.0,
+                    "carrying_capacity_multiplier": 1.0,
+                    "mortality_rate": float(rc_raw.get("mortality_rate", 0.0)),
+                }
+            )
+
+        cat["events"] = events
+        model["catastrophe"] = cat
+
+        meta2 = dict(meta)
+        meta2.pop("regional_catastrophes", None)
+        model["metapopulation"] = meta2
+
+    out["model"] = model
+    return out
+
+
 def _parse_multiplier_distribution(
     raw: object,
     *,
@@ -1249,6 +1736,151 @@ def _parse_multiplier_distribution(
         sigma=float(raw.get("sigma", 0.0)),
         low=float(raw.get("low", 1.0)),
         high=float(raw.get("high", 1.0)),
+    )
+
+
+def _parse_density_dependence(
+    raw: object,
+    *,
+    context: str,
+) -> DensityDependenceConfig:
+    if raw is None:
+        return DensityDependenceConfig()
+    if isinstance(raw, str):
+        return DensityDependenceConfig(kind=str(raw))
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{context}: expected a mapping or string")
+    _require_keys(
+        raw,
+        {"kind", "apply_to", "alpha", "theta", "survival_classes", "fertility_classes"},
+        context=context,
+    )
+    return DensityDependenceConfig(
+        kind=str(raw.get("kind", "posthoc_cap")),
+        apply_to=str(raw.get("apply_to", "fertility")),
+        alpha=float(raw.get("alpha", 1.0)),
+        theta=float(raw.get("theta", 1.0)),
+        survival_classes=raw.get("survival_classes"),
+        fertility_classes=raw.get("fertility_classes"),
+    )
+
+
+def _parse_allee(
+    raw: object,
+    *,
+    context: str,
+) -> AlleeEffectConfig:
+    if raw is None:
+        return AlleeEffectConfig()
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{context}: expected a mapping")
+    _require_keys(
+        raw,
+        {
+            "enabled",
+            "kind",
+            "threshold",
+            "exponent",
+            "apply_to",
+            "survival_classes",
+            "fertility_classes",
+        },
+        context=context,
+    )
+    return AlleeEffectConfig(
+        enabled=bool(raw.get("enabled", False)),
+        kind=str(raw.get("kind", "saturating")),
+        threshold=float(raw.get("threshold", 0.0)),
+        exponent=float(raw.get("exponent", 1.0)),
+        apply_to=str(raw.get("apply_to", "fertility")),
+        survival_classes=raw.get("survival_classes"),
+        fertility_classes=raw.get("fertility_classes"),
+    )
+
+
+def _parse_env_correlation(
+    raw: object,
+    *,
+    context: str,
+) -> EnvironmentalCorrelationConfig:
+    if raw is None:
+        return EnvironmentalCorrelationConfig()
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{context}: expected a mapping")
+    _require_keys(raw, {"survival", "fertility", "survival_fertility_rho"}, context=context)
+    surv = raw.get("survival")
+    fert = raw.get("fertility")
+    return EnvironmentalCorrelationConfig(
+        survival=_as_matrix_floats(surv, context=f"{context}.survival")
+        if surv is not None
+        else None,
+        fertility=_as_matrix_floats(fert, context=f"{context}.fertility")
+        if fert is not None
+        else None,
+        survival_fertility_rho=float(raw.get("survival_fertility_rho", 0.0)),
+    )
+
+
+def _parse_time_trend(raw: object, *, context: str) -> TimeTrendConfig:
+    if raw is None:
+        return TimeTrendConfig()
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{context}: expected a mapping")
+    _require_keys(
+        raw,
+        {
+            "kind",
+            "steps",
+            "start_time_step",
+            "end_time_step",
+            "start_multiplier",
+            "end_multiplier",
+        },
+        context=context,
+    )
+    steps_raw = raw.get("steps", [])
+    if steps_raw is None:
+        steps_raw = []
+    if not isinstance(steps_raw, list):
+        raise ConfigError(f"{context}.steps: expected a list")
+    steps: list[TrendStepConfig] = []
+    for i, s_raw in enumerate(steps_raw):
+        if not isinstance(s_raw, dict):
+            raise ConfigError(f"{context}.steps[{i}]: expected a mapping")
+        _require_keys(s_raw, {"time_step", "multiplier"}, context=f"{context}.steps[{i}]")
+        steps.append(
+            TrendStepConfig(
+                time_step=int(s_raw.get("time_step", 0)),
+                multiplier=float(s_raw.get("multiplier", 1.0)),
+            )
+        )
+    return TimeTrendConfig(
+        kind=str(raw.get("kind", "none")),
+        steps=steps,
+        start_time_step=raw.get("start_time_step"),
+        end_time_step=raw.get("end_time_step"),
+        start_multiplier=raw.get("start_multiplier"),
+        end_multiplier=raw.get("end_multiplier"),
+    )
+
+
+def _parse_time_trends(raw: dict[str, Any]) -> TimeTrendsConfig:
+    _require_keys(
+        raw,
+        {"survival_multiplier", "fertility_multiplier", "carrying_capacity_multiplier"},
+        context="model.trends",
+    )
+    return TimeTrendsConfig(
+        survival_multiplier=_parse_time_trend(
+            raw.get("survival_multiplier"), context="model.trends.survival_multiplier"
+        ),
+        fertility_multiplier=_parse_time_trend(
+            raw.get("fertility_multiplier"), context="model.trends.fertility_multiplier"
+        ),
+        carrying_capacity_multiplier=_parse_time_trend(
+            raw.get("carrying_capacity_multiplier"),
+            context="model.trends.carrying_capacity_multiplier",
+        ),
     )
 
 
@@ -1294,6 +1926,10 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         if schema_version == 6:
             data = _migrate_v6_to_v7(data)
             schema_version = 7
+            continue
+        if schema_version == 7:
+            data = _migrate_v7_to_v8(data)
+            schema_version = 8
             continue
         raise ConfigError(f"Unsupported schema migration path from {schema_version}")
 
@@ -1344,7 +1980,15 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         raise ConfigError("model: expected a mapping")
     _require_keys(
         model_raw,
-        {"structure", "vital_rates", "population", "metapopulation", "catastrophe", "actions"},
+        {
+            "structure",
+            "trends",
+            "vital_rates",
+            "population",
+            "metapopulation",
+            "catastrophe",
+            "actions",
+        },
         context="model",
     )
 
@@ -1360,6 +2004,13 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
     )
     structure.validate()
 
+    trends_raw = model_raw.get("trends", {})
+    if trends_raw is None:
+        trends_raw = {}
+    if not isinstance(trends_raw, dict):
+        raise ConfigError("model.trends: expected a mapping")
+    trends = _parse_time_trends(trends_raw)
+
     vital_raw = model_raw.get("vital_rates", {})
     if not isinstance(vital_raw, dict):
         raise ConfigError("model.vital_rates: expected a mapping")
@@ -1374,6 +2025,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                 "male_fertility",
                 "env_sd_survival",
                 "env_sd_fertility",
+                "env_correlation",
             },
             context="model.vital_rates",
         )
@@ -1392,6 +2044,9 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             ),
             env_sd_survival=float(vital_raw.get("env_sd_survival", 0.0)),
             env_sd_fertility=float(vital_raw.get("env_sd_fertility", 0.0)),
+            env_correlation=_parse_env_correlation(
+                vital_raw.get("env_correlation"), context="model.vital_rates.env_correlation"
+            ),
         )
     else:
         _require_keys(
@@ -1403,6 +2058,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                 "male_fertility",
                 "env_sd_survival",
                 "env_sd_fertility",
+                "env_correlation",
             },
             context="model.vital_rates",
         )
@@ -1423,6 +2079,9 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             ),
             env_sd_survival=float(vital_raw.get("env_sd_survival", 0.0)),
             env_sd_fertility=float(vital_raw.get("env_sd_fertility", 0.0)),
+            env_correlation=_parse_env_correlation(
+                vital_raw.get("env_correlation"), context="model.vital_rates.env_correlation"
+            ),
         )
 
     pop: PopulationConfig | None = None
@@ -1437,6 +2096,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                 "initial_males",
                 "carrying_capacity",
                 "density_dependence",
+                "allee",
                 "reproduction_age",
                 "reproduction_stages",
                 "male_birth_prop",
@@ -1451,7 +2111,10 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                 pop_raw.get("initial_males", []), context="model.population.initial_males"
             ),
             carrying_capacity=pop_raw.get("carrying_capacity"),
-            density_dependence=str(pop_raw.get("density_dependence", "posthoc_cap")),
+            density_dependence=_parse_density_dependence(
+                pop_raw.get("density_dependence"), context="model.population.density_dependence"
+            ),
+            allee=_parse_allee(pop_raw.get("allee"), context="model.population.allee"),
             reproduction_age=int(pop_raw.get("reproduction_age", 1)),
             reproduction_stages=pop_raw.get("reproduction_stages"),
             male_birth_prop=float(pop_raw.get("male_birth_prop", 0.5)),
@@ -1464,7 +2127,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             raise ConfigError("model.metapopulation: expected a mapping")
         _require_keys(
             meta_raw,
-            {"patches", "dispersal", "env_correlation", "regional_catastrophes"},
+            {"patches", "dispersal", "env_correlation"},
             context="model.metapopulation",
         )
 
@@ -1492,6 +2155,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                     "initial_males",
                     "carrying_capacity",
                     "density_dependence",
+                    "allee",
                     "reproduction_age",
                     "reproduction_stages",
                     "male_birth_prop",
@@ -1508,7 +2172,14 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                     context=f"model.metapopulation.patches[{i}].population.initial_males",
                 ),
                 carrying_capacity=pop2_raw.get("carrying_capacity"),
-                density_dependence=str(pop2_raw.get("density_dependence", "posthoc_cap")),
+                density_dependence=_parse_density_dependence(
+                    pop2_raw.get("density_dependence"),
+                    context=f"model.metapopulation.patches[{i}].population.density_dependence",
+                ),
+                allee=_parse_allee(
+                    pop2_raw.get("allee"),
+                    context=f"model.metapopulation.patches[{i}].population.allee",
+                ),
                 reproduction_age=int(pop2_raw.get("reproduction_age", 1)),
                 reproduction_stages=pop2_raw.get("reproduction_stages"),
                 male_birth_prop=float(pop2_raw.get("male_birth_prop", 0.5)),
@@ -1592,39 +2263,11 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                 context="model.metapopulation.dispersal.destination_matrix",
             ),
         )
-        regional_raw = meta_raw.get("regional_catastrophes", [])
-        if regional_raw is None:
-            regional_raw = []
-        if not isinstance(regional_raw, list):
-            raise ConfigError("model.metapopulation.regional_catastrophes: expected a list")
-        regional: list[RegionalCatastropheConfig] = []
-        for j, rc_raw in enumerate(regional_raw):
-            if not isinstance(rc_raw, dict):
-                raise ConfigError(
-                    f"model.metapopulation.regional_catastrophes[{j}]: expected a mapping"
-                )
-            _require_keys(
-                rc_raw,
-                {"name", "patches", "probability", "mortality_rate"},
-                context=f"model.metapopulation.regional_catastrophes[{j}]",
-            )
-            regional.append(
-                RegionalCatastropheConfig(
-                    name=str(rc_raw.get("name", "")),
-                    patches=_as_list_strs(
-                        rc_raw.get("patches", []),
-                        context=f"model.metapopulation.regional_catastrophes[{j}].patches",
-                    ),
-                    probability=float(rc_raw.get("probability", 0.0)),
-                    mortality_rate=float(rc_raw.get("mortality_rate", 0.0)),
-                )
-            )
 
         metapop = MetapopulationConfig(
             patches=patches,
             dispersal=dispersal,
             env_correlation=float(meta_raw.get("env_correlation", 0.0)),
-            regional_catastrophes=regional,
         )
 
     actions_raw = model_raw.get("actions", [])
@@ -1821,13 +2464,84 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         raise ConfigError(f"model.actions[{i}].kind: unsupported action kind: {kind!r}")
 
     cat_raw = model_raw.get("catastrophe", {})
+    if cat_raw is None:
+        cat_raw = {}
     if not isinstance(cat_raw, dict):
         raise ConfigError("model.catastrophe: expected a mapping")
-    _require_keys(cat_raw, {"probability", "mortality_rate"}, context="model.catastrophe")
-    cat = CatastropheConfig(
-        probability=float(cat_raw.get("probability", 0.0)),
-        mortality_rate=float(cat_raw.get("mortality_rate", 0.0)),
-    )
+    _require_keys(cat_raw, {"events", "probability", "mortality_rate"}, context="model.catastrophe")
+
+    events_raw = cat_raw.get("events", [])
+    if events_raw is None:
+        events_raw = []
+    if not isinstance(events_raw, list):
+        raise ConfigError("model.catastrophe.events: expected a list")
+
+    events: list[CatastropheEventConfig] = []
+    for i, e_raw in enumerate(events_raw):
+        if not isinstance(e_raw, dict):
+            raise ConfigError(f"model.catastrophe.events[{i}]: expected a mapping")
+        _require_keys(
+            e_raw,
+            {
+                "id",
+                "probability",
+                "duration",
+                "scope",
+                "patches",
+                "survival_multiplier",
+                "fertility_multiplier",
+                "carrying_capacity_multiplier",
+                "mortality_rate",
+            },
+            context=f"model.catastrophe.events[{i}]",
+        )
+        dur_raw = e_raw.get("duration", {})
+        if dur_raw is None:
+            dur_raw = {}
+        if not isinstance(dur_raw, dict):
+            raise ConfigError(f"model.catastrophe.events[{i}].duration: expected a mapping")
+        _require_keys(
+            dur_raw,
+            {"dist", "value", "p", "low", "high", "max_duration"},
+            context=f"model.catastrophe.events[{i}].duration",
+        )
+        duration = DurationDistributionConfig(
+            dist=str(dur_raw.get("dist", "fixed")),
+            value=int(dur_raw.get("value", 1)),
+            p=float(dur_raw.get("p", 1.0)),
+            low=int(dur_raw.get("low", 1)),
+            high=int(dur_raw.get("high", 1)),
+            max_duration=dur_raw.get("max_duration"),
+        )
+        events.append(
+            CatastropheEventConfig(
+                id=str(e_raw.get("id", "")).strip(),
+                probability=float(e_raw.get("probability", 0.0)),
+                duration=duration,
+                scope=str(e_raw.get("scope", "global")),
+                patches=e_raw.get("patches"),
+                survival_multiplier=float(e_raw.get("survival_multiplier", 1.0)),
+                fertility_multiplier=float(e_raw.get("fertility_multiplier", 1.0)),
+                carrying_capacity_multiplier=float(e_raw.get("carrying_capacity_multiplier", 1.0)),
+                mortality_rate=float(e_raw.get("mortality_rate", 0.0)),
+            )
+        )
+
+    # Backward-compatibility: allow a single legacy event via probability/mortality_rate.
+    legacy_prob = float(cat_raw.get("probability", 0.0))
+    legacy_mort = float(cat_raw.get("mortality_rate", 0.0))
+    if not events and (legacy_prob > 0.0 or legacy_mort > 0.0):
+        events.append(
+            CatastropheEventConfig(
+                id="legacy_catastrophe",
+                probability=legacy_prob,
+                duration=DurationDistributionConfig(dist="fixed", value=1),
+                scope="global",
+                mortality_rate=legacy_mort,
+            )
+        )
+
+    cat = CatastropheConfig(events=events)
 
     outputs_raw = data.get("outputs", {})
     if not isinstance(outputs_raw, dict):
@@ -1867,6 +2581,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             population=pop,
             metapopulation=metapop,
             structure=structure,
+            trends=trends,
             catastrophe=cat,
             actions=actions,
         ),

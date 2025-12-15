@@ -6,7 +6,7 @@ when demographic and environmental noise are disabled.
 
 import numpy as np
 
-from pypva.config import load_config
+from pypva.config import DensityDependenceConfig, load_config
 from pypva.model.catastrophe import Catastrophe
 from pypva.model.population import Population
 from pypva.model.vital_rates import VitalRates
@@ -135,7 +135,7 @@ def test_births_cap_still_enforces_k_when_initial_above_k() -> None:
         initial_females.copy(),
         initial_males.copy(),
         carrying_capacity=50,
-        density_dependence="births_cap",
+        density_dependence=DensityDependenceConfig(kind="births_cap"),
     )
     pop.advance_generation(vr, rng=rng, catastrophe=None, demo_noise=False, env_noise=False)
     assert pop.female.sum() + pop.male.sum() == 50
@@ -159,7 +159,7 @@ def test_density_dependence_births_cap_differs_from_posthoc_cap() -> None:
         initial_females.copy(),
         initial_males.copy(),
         carrying_capacity=20,
-        density_dependence="posthoc_cap",
+        density_dependence=DensityDependenceConfig(kind="posthoc_cap"),
         reproduction_age=1,
         male_birth_prop=0.5,
     )
@@ -167,7 +167,7 @@ def test_density_dependence_births_cap_differs_from_posthoc_cap() -> None:
         initial_females.copy(),
         initial_males.copy(),
         carrying_capacity=20,
-        density_dependence="births_cap",
+        density_dependence=DensityDependenceConfig(kind="births_cap"),
         reproduction_age=1,
         male_birth_prop=0.5,
     )

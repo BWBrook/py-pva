@@ -1,9 +1,9 @@
-# Single-pop management actions example (schema v7).
+# Single-pop management actions example (schema v8).
 #
 # Demonstrates:
 # - scheduled harvest (quota, class-selective)
 # - trigger-based supplementation (one-time rescue release)
-schema_version: 7
+schema_version: 8
 
 simulation:
   time_steps: 50
@@ -22,6 +22,7 @@ simulation:
 model:
   structure:
     kind: age
+  trends: {}
 
   vital_rates:
     female_survival: [0.5, 0.7, 0.6, 0.4, 0.2]
@@ -59,9 +60,7 @@ model:
       male_by_class: [0, 25, 0, 0, 0]
 
   catastrophe:
-    probability: 0.0
-    mortality_rate: 0.0
+    events: []
 
 outputs:
   make_plots: true
-

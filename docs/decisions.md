@@ -251,8 +251,9 @@ Core semantics:
   - `0.0` = independent patch multipliers,
   - `1.0` = perfectly synchronous multipliers across patches,
   - applied as per-class multipliers to survival/fertility (clipped to valid ranges).
-- **Regional catastrophes** (`model.metapopulation.regional_catastrophes`) are modeled as a shared event draw per region,
-  with mortality applied to all patches in the region when the event triggers.
+- **Regional catastrophes** are configured via `model.catastrophe.events` with `scope: regional` and a `patches` list.
+  These are modeled as a shared event draw per region, with effects applied to all patches in the region when the event
+  is active.
 - **Dispersal** is modeled as:
   - per-class emigration probability (`emigration_rate_by_class`),
   - followed by destination choice using a row-stochastic `destination_matrix[origin, dest]`.
@@ -263,6 +264,44 @@ Core semantics:
 **Rationale:** Metapopulation dynamics (patch structure + dispersal + habitat change + synchrony) are required for
 RAMAS-class workflows. These semantics keep the engine deterministic under fixed seeds, keep configuration explicit and
 auditable, and preserve a clear stepping order for later intervention scheduling.
+
+## 2025-12-15 — Advanced stochasticity + density dependence (schema v8)
+
+**Decision:** Bump the config schema to `v8` to support a richer (still deterministic) stochasticity and density feedback
+library:
+
+- **Density dependence library** via structured `model.population.density_dependence`:
+  - keep legacy string shorthands (`posthoc_cap`, `births_cap`) for backwards compatibility
+  - add multiplier-based options (`beverton_holt`, `ricker`, `theta_logistic`) that can target survival and/or fertility,
+    optionally for specific classes
+  - keep a strict `total <= K` safeguard as the final step whenever `carrying_capacity` is set
+- **Allee effects / depensation** via `model.population.allee`:
+  - implement a saturating multiplier `m(N) = N^k / (N^k + A^k)` applied to fertility/survival/both
+- **Environmental covariance** via `model.vital_rates.env_correlation`:
+  - allow class-by-class correlation matrices for survival and fertility environmental deviations
+  - allow an additional survival–fertility correlation parameter (`survival_fertility_rho`)
+- **Time trends / regime shifts** via `model.trends`:
+  - apply time-varying multipliers (step or linear) to survival, fertility, and/or carrying capacity `K`
+- **Catastrophe system v2** via `model.catastrophe.events`:
+  - multiple event types, optional multi-year duration distributions, and scoping (`global|regional|local`)
+  - events can apply survival/fertility/K multipliers (“bonanzas” allowed) and/or post-demography mortality
+  - export start-event logs to `catastrophe_events.csv`
+
+Schema migration:
+
+- v7 `model.metapopulation.regional_catastrophes` is migrated into `model.catastrophe.events` entries with
+  `scope: regional`.
+
+Reproducibility decisions:
+
+- Split stochastic sub-systems into dedicated RNG streams per replicate (parameter uncertainty, demography,
+  environment, catastrophes, management actions) so adding one mechanism does not perturb the others under fixed seeds.
+- Environmental-noise draws are structured so that “no effect” parameter settings (e.g. SD = 0) do not change whether an
+  RNG stream is consumed, preserving determinism across config edits.
+
+**Rationale:** Advanced PVA workflows require correlated environments, structured catastrophes, and interpretable density
+feedback beyond post-hoc capping. The v8 schema keeps these features explicit, auditable, and reproducible while
+preserving backwards compatibility via migration.
 
 ## 2025-12-14 — Metapopulation outputs v1 (occupancy, patch risk, colonization)
 

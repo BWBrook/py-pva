@@ -15,5 +15,7 @@ Notes:
 Current example configs:
 
 - `stage_params.yaml` — minimal stage-structured (Lefkovitch-like) example.
-- `metapop_params.yaml` — minimal metapopulation example with dispersal, synchrony, regional catastrophes,
-  and habitat enable/disable + K updates.
+- `metapop_params.yaml` — minimal metapopulation example with dispersal, synchrony, catastrophe events (including
+  `scope: regional`), and habitat enable/disable + K updates.
+- `advanced_stochasticity.yaml` — density dependence library, Allee effects, environmental covariance, trends, and
+  catastrophe system v2 (single-pop).

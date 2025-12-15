@@ -18,6 +18,7 @@ Entries:
 - 2025-12-14_wp011-014-metapopulation-core.md
 - 2025-12-15_pi-policy-alignment.md
 - 2025-12-15_wp020-023-management-actions.md
+- 2025-12-15_wp040-044-advanced-stochasticity-density.md
 - 2025-12-14_pi-round1-release-hardening.md
 - 2025-12-14_pi-round1-artefact-refresh.md
 - 2025-12-14_pi-review-zip-naming.md

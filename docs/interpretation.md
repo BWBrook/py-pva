@@ -82,6 +82,76 @@ Notes:
 - If you set a carrying capacity `K`, totals are strictly bounded: `total <= K`.
 - Plots label the x-axis using `simulation.time_step_unit` (default: years).
 
+## Density dependence and carrying capacity (`model.population.*`)
+
+py-pva can enforce a strict carrying capacity `K` and optionally apply density-dependent feedback to vital rates.
+
+Key points:
+
+- When `model.population.carrying_capacity` is set, the engine always enforces a strict bound at the end of each time step:
+  `total <= K`.
+- The `model.population.density_dependence` mode determines *how* density affects the step:
+  - `posthoc_cap` (default): post-hoc thinning (“culling”) to exactly reach `K` when needed.
+  - `births_cap`: limits births to remaining capacity after survival (a less culling-like mechanism).
+  - `beverton_holt`, `ricker`, `theta_logistic`: apply a deterministic multiplier based on density `N/K` to survival
+    and/or fertility (still with a final strict `total <= K` safeguard).
+
+Interpretation tip:
+
+- If you are presenting results to practitioners, be explicit about the density dependence mode: post-hoc thinning can be
+  biologically “ugly” but is often a conservative ceiling; vital-rate scaling can be more interpretable but requires
+  parameter choices (`alpha`, `theta`) that should be justified or sensitivity-tested.
+
+## Allee effects / depensation (`model.population.allee`)
+
+If enabled, the Allee effect applies a *saturating* multiplier:
+
+> `m(N) = N^k / (N^k + A^k)`
+
+This can be applied to fertility and/or survival.
+
+Interpretation notes:
+
+- Allee effects make “literal extinction” (`total == 0`) an overly strict definition of risk for many systems; a small
+  quasi-extinction threshold can be more decision-relevant when Allee dynamics exist.
+- If an Allee effect is enabled, sensitivity-testing the threshold parameter `A` is recommended.
+
+## Time trends and regime shifts (`model.trends`)
+
+`model.trends` allows you to apply global, time-varying multipliers to:
+
+- survival,
+- fertility, and/or
+- carrying capacity `K`.
+
+This supports:
+
+- **step changes** (regime shifts), and
+- **linear trends** (gradual change over time).
+
+Interpretation note:
+
+- Trends are a modelling assumption about the future; treat them as scenario inputs and compare alternative plausible
+  trajectories.
+
+## Catastrophes (`model.catastrophe.events`) and `catastrophe_events.csv`
+
+The catastrophe system supports multiple event types, optional multi-year duration, and patch scoping in metapopulation
+models.
+
+Events can apply:
+
+- pre-demography multipliers (survival/fertility/K), and/or
+- additional post-demography mortality (`mortality_rate`).
+
+The output folder includes `catastrophe_events.csv` when catastrophes are configured. This file records **start events
+only** (one row each time an event starts), including the sampled duration and the configured parameters.
+
+Interpretation tip:
+
+- A multi-year event will not generate a row for every active year; use the logged start time + duration to reconstruct
+  its active window if needed.
+
 ## Management actions log (`interventions_applied.csv`)
 
 If you configure management actions (`model.actions`), the output directory includes:
@@ -203,7 +273,28 @@ py-pva supports two distinct sources of variability:
 
 These are not interchangeable and should be interpreted differently in decision contexts.
 
-### How to configure parameter uncertainty (schema v7+)
+### Environmental covariance (within a population)
+
+If you configure `model.vital_rates.env_correlation`, you can represent correlation in environmental deviations:
+
+- among survival deviations across classes (a correlation matrix),
+- among fertility deviations across classes (a correlation matrix),
+- and optionally a survival–fertility correlation (`survival_fertility_rho`).
+
+This is useful when environmental conditions affect multiple rates together.
+
+### Spatial environmental correlation (across patches)
+
+In metapopulation runs, `model.metapopulation.env_correlation` controls synchrony across patches:
+
+- `0.0`: patch environments are independent
+- `1.0`: perfectly synchronous environments
+
+Interpretation note:
+
+- Higher synchrony often increases metapopulation risk by reducing “rescue effects” driven by asynchronous dynamics.
+
+### How to configure parameter uncertainty (schema v8+)
 
 Parameter uncertainty is expressed as **positive multipliers around 1.0** that are sampled once per replicate:
 

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 
 import numpy as np
 
-from ..config import QuasiExtinctionConfig
+from ..config import AlleeEffectConfig, DensityDependenceConfig, QuasiExtinctionConfig
 from .catastrophe import Catastrophe
 from .sampling import deterministic_multinomial
 from .vital_rates import VitalRates
@@ -22,7 +23,10 @@ class Population:
     female: np.ndarray
     male: np.ndarray
     carrying_capacity: int | None = None
-    density_dependence: str = "posthoc_cap"
+    density_dependence: DensityDependenceConfig = dataclasses.field(
+        default_factory=DensityDependenceConfig
+    )
+    allee: AlleeEffectConfig = dataclasses.field(default_factory=AlleeEffectConfig)
     reproduction_age: int = 1
     reproduction_stages: list[int] | None = None
     male_birth_prop: float = 0.5
@@ -38,19 +42,90 @@ class Population:
         vital_rates: VitalRates,
         *,
         rng: np.random.Generator,
+        env_rng: np.random.Generator | None = None,
         catastrophe: Catastrophe | None = None,
         demo_noise: bool = True,
         env_noise: bool = True,
         enforce_carrying_capacity: bool = True,
     ) -> None:
-        if env_noise:
-            f_T, m_T, f_fertility, _ = vital_rates.apply_environmental_noise(rng)
-        else:
-            f_T = vital_rates.female_transition_matrix
-            m_T = vital_rates.male_transition_matrix
-            f_fertility = vital_rates.female_fertility
+        f_T = vital_rates.female_transition_matrix
+        m_T = vital_rates.male_transition_matrix
+        f_fertility = vital_rates.female_fertility
+        m_fertility = vital_rates.male_fertility
 
+        # Density dependence + Allee effects are implemented as per-step multipliers
+        # on survival (transition columns) and/or fertility. These are applied
+        # deterministically given the current state and carrying capacity.
         classes = int(self.female.shape[0])
+        survival_mult = np.ones(classes, dtype=float)
+        fertility_mult = np.ones(classes, dtype=float)
+
+        total_now = self.total_population()
+        cap = self.carrying_capacity
+
+        dd = self.density_dependence
+        if cap is not None and dd.kind in {"beverton_holt", "ricker", "theta_logistic"}:
+            ratio = float(total_now) / float(cap) if cap > 0 else 0.0
+            ratio = max(0.0, ratio)
+
+            if dd.kind == "beverton_holt":
+                m = 1.0 / (1.0 + float(dd.alpha) * (ratio ** float(dd.theta)))
+            elif dd.kind == "ricker":
+                m = float(np.exp(-float(dd.alpha) * (ratio ** float(dd.theta))))
+            else:
+                # theta-logistic-like: multiplier declines to 0 at N/K >= 1.
+                m = max(0.0, 1.0 - (ratio ** float(dd.theta)))
+
+            if dd.apply_to in {"survival", "both"}:
+                idxs = (
+                    dd.survival_classes if dd.survival_classes is not None else list(range(classes))
+                )
+                survival_mult[np.asarray(idxs, dtype=int)] *= m
+            if dd.apply_to in {"fertility", "both"}:
+                idxs = (
+                    dd.fertility_classes
+                    if dd.fertility_classes is not None
+                    else list(range(classes))
+                )
+                fertility_mult[np.asarray(idxs, dtype=int)] *= m
+
+        al = self.allee
+        if al.enabled:
+            n = float(total_now)
+            a = float(al.threshold)
+            k = float(al.exponent)
+            m = 0.0 if n <= 0.0 else float((n**k) / ((n**k) + (a**k)))
+            if al.apply_to in {"survival", "both"}:
+                idxs = (
+                    al.survival_classes if al.survival_classes is not None else list(range(classes))
+                )
+                survival_mult[np.asarray(idxs, dtype=int)] *= m
+            if al.apply_to in {"fertility", "both"}:
+                idxs = (
+                    al.fertility_classes
+                    if al.fertility_classes is not None
+                    else list(range(classes))
+                )
+                fertility_mult[np.asarray(idxs, dtype=int)] *= m
+
+        # Apply per-step multipliers.
+        f_T = f_T * survival_mult[None, :]
+        m_T = m_T * survival_mult[None, :]
+        f_fertility = np.clip(f_fertility * fertility_mult, 0.0, None)
+        m_fertility = np.clip(m_fertility * fertility_mult, 0.0, None)
+
+        if env_noise:
+            draw_rng = rng if env_rng is None else env_rng
+            tmp = VitalRates(
+                female_transition_matrix=f_T,
+                male_transition_matrix=m_T,
+                female_fertility=f_fertility,
+                male_fertility=m_fertility,
+                env_sd_survival=vital_rates.env_sd_survival,
+                env_sd_fertility=vital_rates.env_sd_fertility,
+            )
+            f_T, m_T, f_fertility, _ = tmp.apply_environmental_noise(draw_rng)
+
         new_f = np.zeros_like(self.female, dtype=int)
         new_m = np.zeros_like(self.male, dtype=int)
 
@@ -93,7 +168,7 @@ class Population:
                 births += round(n_females * rate)
 
         # Density dependence option: limit births to remaining capacity (if configured).
-        if self.carrying_capacity is not None and self.density_dependence == "births_cap":
+        if self.carrying_capacity is not None and self.density_dependence.kind == "births_cap":
             survivors_total = int(new_f.sum() + new_m.sum())
             remaining = int(self.carrying_capacity - survivors_total)
             if remaining <= 0:
