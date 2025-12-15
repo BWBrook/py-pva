@@ -107,9 +107,9 @@ The long-run goal is a credible open-source replacement for mainstream PVA workf
 
 ## Reporting + packaging polish (0.9.x line)
 
-- [ ] **WP-070**: PDF report pack (single file export for managers; includes assumptions + plots + key tables)
-- [ ] **WP-071**: Shareable HTML report pack (static; no server) with embedded plots/tables
-- [ ] **WP-072**: Example library expansion (multiple species archetypes + teaching-ready examples)
+- [x] **WP-070**: PDF report pack (single file export for managers; includes assumptions + plots + key tables)
+- [x] **WP-071**: Shareable HTML report pack (static; no server) with embedded plots/tables
+- [x] **WP-072**: Example library expansion (multiple species archetypes + teaching-ready examples)
 
 ## Performance + scaling (still deterministic) (0.9.x line)
 

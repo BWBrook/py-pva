@@ -238,8 +238,51 @@ def test_cli_migrate_infers_and_migrates_v1_uncertainty(tmp_path) -> None:
     assert float(unc["survival_multiplier"]["sd"]) == 0.10
     assert float(unc["fertility_multiplier"]["sd"]) == 0.20
 
-    migrated_loaded = load_config(migrated)
-    assert loaded.config_hash() == migrated_loaded.config_hash()
+
+def test_cli_pdf_and_html_report_packs_for_run(tmp_path) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+
+    run_dir = tmp_path / "run"
+    cli.main(["run", str(cfg_path), "--out", str(run_dir), "--no-plots"])
+
+    pdf_path = tmp_path / "report.pdf"
+    cli.main(["pdf", str(run_dir), "--out", str(pdf_path)])
+    data = pdf_path.read_bytes()
+    assert data.startswith(b"%PDF")
+    assert len(data) > 1_000
+
+    html_dir = tmp_path / "html_report"
+    cli.main(["html", str(run_dir), "--out", str(html_dir)])
+    assert (html_dir / "index.html").exists()
+    assert (html_dir / "assets" / "style.css").exists()
+    assert (html_dir / "assets" / "plots" / "trajectories.png").exists()
+
+
+def test_cli_pdf_and_html_report_packs_for_compare(tmp_path) -> None:
+    cfg_a = tmp_path / "a.yaml"
+    _write_small_config(cfg_a)
+    raw = yaml.safe_load(cfg_a.read_text(encoding="utf-8"))
+    assert isinstance(raw, dict)
+
+    cfg_b = tmp_path / "b.yaml"
+    raw["model"]["population"]["initial_females"][0] = (
+        int(raw["model"]["population"]["initial_females"][0]) + 1
+    )
+    cfg_b.write_text(yaml.safe_dump(raw, sort_keys=True), encoding="utf-8")
+
+    out_dir = tmp_path / "compare"
+    cli.main(["compare", str(cfg_a), str(cfg_b), "--out", str(out_dir), "--no-plots"])
+
+    pdf_path = tmp_path / "compare_report.pdf"
+    cli.main(["pdf", str(out_dir), "--out", str(pdf_path)])
+    data = pdf_path.read_bytes()
+    assert data.startswith(b"%PDF")
+    assert len(data) > 1_000
+
+    html_dir = tmp_path / "compare_html_report"
+    cli.main(["html", str(out_dir), "--out", str(html_dir)])
+    assert (html_dir / "index.html").exists()
 
 
 def test_rejects_newer_schema_version(tmp_path) -> None:

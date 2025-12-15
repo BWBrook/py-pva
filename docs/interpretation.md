@@ -455,6 +455,31 @@ To write a self-contained report folder elsewhere:
 pva report <run_dir> --out <report_dir>
 ```
 
+## Manager report packs (`pva pdf`, `pva html`)
+
+If you need a shareable, manager-friendly report without rerunning simulations, use:
+
+```bash
+# Run folder → single PDF
+pva pdf <run_dir> --out report.pdf
+
+# Run folder → static HTML pack (open index.html in a browser; no server)
+pva html <run_dir> --out report_html/
+```
+
+These commands also work on a `pva compare` output folder:
+
+```bash
+pva pdf <compare_dir> --out compare_report.pdf
+pva html <compare_dir> --out compare_report_html/
+```
+
+Notes:
+
+- The report packs are **offline** (they do not require a server or an internet connection).
+- Plots are regenerated from the CSV/JSON artefacts when needed; the input run folder is not modified.
+- Use `--no-plots` to skip plot generation (tables and metadata are still included).
+
 ## Deriving model inputs from data (`pva fit`)
 
 py-pva includes minimal, offline helper workflows to turn common field-style inputs into model-ready parameters.

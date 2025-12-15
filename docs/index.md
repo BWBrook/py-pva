@@ -24,6 +24,13 @@ The output directory contains:
 - `plots/trajectories.png`
 - `plots/extinction_hist.png`
 
+To generate a manager-friendly, shareable report **without re-running the simulation**:
+
+```bash
+pva pdf results/example_run --out results/example_run_report.pdf
+pva html results/example_run --out results/example_run_report_html
+```
+
 ## Where to go next
 
 - `docs/config_reference.md` — YAML config fields and validation rules

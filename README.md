@@ -34,6 +34,8 @@ Practitioner workflows (CLI):
 * `pva sweep`: 1D parameter sweeps with a single report folder
 * `pva gsa`: global sensitivity analysis (LHS + PRCC)
 * `pva report`: regenerate plots from an existing run folder (no re-simulation)
+* `pva pdf`: build a single-file PDF manager report from a run or compare folder
+* `pva html`: build a shareable static HTML report folder from a run or compare folder
 * `pva score`: compare simulated totals to an observed time series (basic offline scoring utilities)
 * `pva fit`: derive model inputs from simple data sources (life tables and minimal mark–recapture import)
 
@@ -91,6 +93,10 @@ Management actions (interventions):
 
    # Regenerate plots from an existing run folder
    pva report results/example_run
+
+   # Share results as a single PDF or static HTML folder (offline; no server)
+   pva pdf results/example_run --out results/example_run_report.pdf
+   pva html results/example_run --out results/example_run_report_html
 
    # Compare a run to an observed total-count time series (CSV with generation, observed_total)
    pva score results/example_run --observed observed_counts.csv --out results/score_demo

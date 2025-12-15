@@ -20,6 +20,7 @@ from .mark_recapture import fit_cjs_constant, read_capture_history_csv
 from .metrics import risk_by_generation_from_result
 from .observation import compare_to_observed
 from .quasi_extinction import quasi_extinction_from_summary
+from .report_pack import ReportPackError, build_html_report, build_pdf_report
 from .reporting import Reporter
 
 
@@ -138,6 +139,34 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Allow writing into a non-empty output directory when using --out.",
     )
+
+    pdf_p = sub.add_parser(
+        "pdf",
+        help="Build a single-file PDF manager report from a run or compare output folder.",
+    )
+    pdf_p.add_argument(
+        "input_dir",
+        help="Path to a run output folder (run_metadata.json, summary.json) or a compare folder.",
+    )
+    pdf_p.add_argument("--out", required=True, help="Path to write the PDF report.")
+    pdf_p.add_argument(
+        "--overwrite", action="store_true", help="Allow overwriting an existing output file."
+    )
+    pdf_p.add_argument("--no-plots", action="store_true", help="Skip generating plots.")
+
+    html_p = sub.add_parser(
+        "html",
+        help="Build a shareable static HTML report folder from a run or compare output folder.",
+    )
+    html_p.add_argument(
+        "input_dir",
+        help="Path to a run output folder (run_metadata.json, summary.json) or a compare folder.",
+    )
+    html_p.add_argument("--out", required=True, help="Output directory for the HTML report pack.")
+    html_p.add_argument(
+        "--overwrite", action="store_true", help="Allow writing into a non-empty output directory."
+    )
+    html_p.add_argument("--no-plots", action="store_true", help="Skip generating plots.")
 
     score_p = sub.add_parser(
         "score",
@@ -898,6 +927,36 @@ def main(argv: list[str] | None = None) -> None:
 
         print(reporter.summary_table().to_string(index=False))
         print(f"Wrote report outputs to: {dest_dir.resolve()}")
+        return
+
+    if args.command == "pdf":
+        try:
+            out_path = build_pdf_report(
+                args.input_dir,
+                args.out,
+                overwrite=args.overwrite,
+                no_plots=args.no_plots,
+            )
+        except (OSError, ValueError, ReportPackError) as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(3) from None
+
+        print(f"Wrote PDF report to: {out_path}")
+        return
+
+    if args.command == "html":
+        try:
+            out_dir = build_html_report(
+                args.input_dir,
+                args.out,
+                overwrite=args.overwrite,
+                no_plots=args.no_plots,
+            )
+        except (OSError, ValueError, ReportPackError) as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(3) from None
+
+        print(f"Wrote HTML report to: {out_dir}")
         return
 
     if args.command == "score":

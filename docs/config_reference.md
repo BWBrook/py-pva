@@ -59,13 +59,12 @@ outputs:
 
 uncertainty:
   enabled: false
-
-observation:
-  enabled: false
-```
   survival_multiplier: {dist: fixed, value: 1.0}
   fertility_multiplier: {dist: fixed, value: 1.0}
   carrying_capacity_multiplier: {dist: fixed, value: 1.0}
+
+observation:
+  enabled: false
 ```
 
 ## `schema_version`
@@ -78,8 +77,8 @@ observation:
 
 Notes:
 
-- The current schema is `9`.
-- Schema `1`–`8` configs are still accepted and will be migrated to schema `9`
+- The current schema is `10`.
+- Schema `1`–`9` configs are still accepted and will be migrated to schema `10`
   during loading and by `pva migrate`.
 
 To rewrite an older config into the current schema (including filling default sections/fields), use:

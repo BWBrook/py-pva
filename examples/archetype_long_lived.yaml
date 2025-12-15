@@ -1,0 +1,49 @@
+# Long-lived, low-fecundity archetype (schema v8).
+#
+# Interpretation note:
+# - This is a K-selected “slow life history” toy example: high survival, low fertility.
+# - In deterministic mode (noise off) it tends to approach a stable age distribution; with noise
+#   on, trajectories vary but should typically be less volatile than the short-lived archetype.
+schema_version: 8
+
+simulation:
+  time_steps: 60
+  replicates: 50
+  quasi_extinction:
+    criterion: any
+    total: 50
+    female: null
+    male: null
+  demo_noise: true
+  env_noise: true
+  seed: 12345
+  time_step_unit: years
+  time_step_length: 1.0
+
+model:
+  structure:
+    kind: age
+
+  trends: {}
+
+  vital_rates:
+    female_survival: [0.80, 0.85, 0.90, 0.90, 0.88, 0.80]
+    male_survival: [0.80, 0.85, 0.90, 0.90, 0.88, 0.80]
+    female_fertility: [0.0, 0.0, 0.4, 0.6, 0.6, 0.0]
+    male_fertility: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    env_sd_survival: 0.03
+    env_sd_fertility: 0.06
+
+  population:
+    initial_females: [50, 40, 30, 20, 10, 5]
+    initial_males: [50, 40, 30, 20, 10, 5]
+    carrying_capacity: 500
+    density_dependence: posthoc_cap
+    reproduction_age: 2
+    male_birth_prop: 0.5
+
+  catastrophe:
+    events: []
+
+outputs:
+  make_plots: true

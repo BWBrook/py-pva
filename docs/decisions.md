@@ -590,3 +590,26 @@ Mark–recapture helper:
 **Rationale:** This is the smallest credible “on-ramp” from field-style inputs to a model configuration, while keeping
 the project dependency footprint small and results reproducible. Full statistical inference can be layered later without
 changing the core simulation engine.
+
+## 2025-12-15 — Manager report packs: PDF + static HTML (offline)
+
+**Decision:** Provide manager-friendly reporting as two optional, offline report packs built from existing run outputs:
+
+- `pva pdf <run_dir|compare_dir> --out report.pdf` (single-file PDF)
+- `pva html <run_dir|compare_dir> --out report_html/` (static HTML folder)
+
+Implementation choices:
+
+- PDF generation uses `matplotlib.backends.backend_pdf.PdfPages` (no new dependencies).
+- HTML generation produces a plain `index.html` + `assets/` (CSS + PNG plots) + `data/` (copied raw CSV/JSON/YAML).
+- Report packs do **not** re-run simulations; they regenerate plots from standardized run artefacts as needed.
+
+Reproducibility policy:
+
+- The *simulation outputs* remain the source of truth for deterministic verification (`summary.json`, CSV exports, etc.).
+- The report packs are considered *presentation artefacts*; their binary bytes are not required to be identical across
+  repeated builds, but the included tables/plots must reflect the same underlying run data.
+
+**Rationale:** Practitioners often need a single file (PDF) or a self-contained shareable folder (HTML) for managers and
+stakeholders who will not inspect raw CSVs. Using matplotlib keeps the dependency footprint small and the workflow
+offline-first.

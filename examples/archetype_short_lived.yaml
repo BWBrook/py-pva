@@ -1,0 +1,57 @@
+# Short-lived, high-fecundity archetype (schema v8).
+#
+# Interpretation note:
+# - This is an r-selected “fast life history” toy example: high reproduction but low survival.
+# - With stochasticity on, trajectories show high variance; quasi-extinction risk is often sensitive
+#   to catastrophe settings and carrying capacity.
+schema_version: 8
+
+simulation:
+  time_steps: 30
+  replicates: 50
+  quasi_extinction:
+    criterion: any
+    total: 20
+    female: null
+    male: null
+  demo_noise: true
+  env_noise: true
+  seed: 12345
+  time_step_unit: years
+  time_step_length: 1.0
+
+model:
+  structure:
+    kind: age
+
+  trends: {}
+
+  vital_rates:
+    # Low survival across classes.
+    female_survival: [0.30, 0.50, 0.20]
+    male_survival: [0.30, 0.50, 0.20]
+    # High reproduction once mature (class 1+).
+    female_fertility: [0.0, 4.0, 2.0]
+    male_fertility: [0.0, 0.0, 0.0]
+    env_sd_survival: 0.07
+    env_sd_fertility: 0.15
+
+  population:
+    initial_females: [40, 20, 0]
+    initial_males: [40, 20, 0]
+    carrying_capacity: 200
+    density_dependence: posthoc_cap
+    reproduction_age: 1
+    male_birth_prop: 0.5
+
+  catastrophe:
+    events:
+      - id: moderate_shock
+        probability: 0.02
+        duration: {dist: fixed, value: 1}
+        scope: global
+        survival_multiplier: 0.70
+        fertility_multiplier: 0.80
+
+outputs:
+  make_plots: true
