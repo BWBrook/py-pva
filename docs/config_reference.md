@@ -10,6 +10,8 @@ This page documents the **MVP YAML configuration schema** used by:
 - `pva compare config_a.yaml config_b.yaml --out comparison/`
 - `pva sweep config.yaml --param ... --values ... --out sweep/`
 - `pva gsa config.yaml --spec gsa_spec.yaml --out gsa/`
+- `pva score results/ --observed observed.csv --out score/`
+- `pva fit ...` (data/estimation helpers; does not consume the main run config)
 
 The canonical example is `example_params.yaml` in the repo root.
 
@@ -22,11 +24,12 @@ A config is a YAML mapping with these top-level keys:
 - `model`: model parameters (vital rates, initial population, catastrophes)
 - `outputs`: run output preferences
 - `uncertainty`: optional parameter uncertainty controls
+- `observation`: optional observation-error model for simulated “observed N”
 
 Example:
 
 ```yaml
-schema_version: 8
+schema_version: 10
 
 simulation:
   time_steps: 100
@@ -56,6 +59,10 @@ outputs:
 
 uncertainty:
   enabled: false
+
+observation:
+  enabled: false
+```
   survival_multiplier: {dist: fixed, value: 1.0}
   fertility_multiplier: {dist: fixed, value: 1.0}
   carrying_capacity_multiplier: {dist: fixed, value: 1.0}
@@ -874,6 +881,45 @@ Notes / constraints:
   then `carrying_capacity_multiplier` must be the identity (`{dist: fixed, value: 1.0}`), otherwise the config is
   rejected.
 
+## `observation` (observation error; optional)
+
+This section controls a **synthetic observation model** for “observed total abundance” (`observed N`).
+
+Key points:
+
+- Observation error is applied **after** the demographic simulation.
+- It does **not** affect the underlying dynamics (it is output-only).
+- It is deterministic/reproducible given the base seed + config (uses a dedicated RNG stream derived from replicate
+  seeds).
+
+### `observation.enabled` (bool, default: false)
+
+If `true`, `pva run` will produce additional `observed_*.csv` outputs and a plot comparing observed vs true totals.
+
+### `observation.kind` (str, default: `binomial`)
+
+Supported observation error models:
+
+- `binomial`: `observed ~ Binomial(true_total, detection_probability)`
+- `lognormal`: `observed ~ round(true_total * LogNormal(mean=1, cv=lognormal_cv))`
+- `poisson`: `observed ~ Poisson(true_total)`
+
+### `observation.apply_to` (str, default: `total`)
+
+Where to apply observation error:
+
+- `total`: overall total population only (single-pop or metapop totals)
+- `patches`: per-patch totals (metapop only)
+- `both`: total + per-patch (metapop only)
+
+### `observation.detection_probability` (float, default: 1.0)
+
+Used when `kind: binomial`. Must be in `[0, 1]`.
+
+### `observation.lognormal_cv` (float, default: 0.0)
+
+Used when `kind: lognormal`. Must be `>= 0`.
+
 ## Standard run output artefacts (produced by `pva run`)
 
 Every run output directory contains:
@@ -899,11 +945,21 @@ If the config is a **metapopulation** (`model.metapopulation`), it also contains
 - `occupancy_by_generation.csv`
 - `patch_colonization_events.csv`
 
+If an observation model is enabled (`observation.enabled: true`), it also contains:
+
+- `observed_trajectories.csv` (when `observation.apply_to: total|both`)
+- `observed_by_generation.csv` (when `observation.apply_to: total|both`)
+- `observed_vs_true_by_generation.csv` (when `observation.apply_to: total|both`)
+- `patch_observed_trajectories.csv` (metapop only; when `observation.apply_to: patches|both`)
+- `patch_observed_by_generation.csv` (metapop only; when `observation.apply_to: patches|both`)
+
 If plots are enabled, it also contains:
 
 - `plots/trajectories.png`
 - `plots/extinction_hist.png`
 - `plots/risk_over_time.png`
+- `plots/observed_vs_true.png` (when `observation.enabled: true`)
+- `plots/genetics_over_time.png` (when `model.genetics.enabled: true`)
 
 ### `risk_by_generation.csv`
 

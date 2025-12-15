@@ -34,6 +34,8 @@ Practitioner workflows (CLI):
 * `pva sweep`: 1D parameter sweeps with a single report folder
 * `pva gsa`: global sensitivity analysis (LHS + PRCC)
 * `pva report`: regenerate plots from an existing run folder (no re-simulation)
+* `pva score`: compare simulated totals to an observed time series (basic offline scoring utilities)
+* `pva fit`: derive model inputs from simple data sources (life tables and minimal mark–recapture import)
 
 Management actions (interventions):
 
@@ -89,6 +91,12 @@ Management actions (interventions):
 
    # Regenerate plots from an existing run folder
    pva report results/example_run
+
+   # Compare a run to an observed total-count time series (CSV with generation, observed_total)
+   pva score results/example_run --observed observed_counts.csv --out results/score_demo
+
+   # Fit helpers (offline): derive vital rates from life-table inputs
+   pva fit life-table examples/life_table_toy.yaml --out results/fit_life_table_demo
    ```
 
 6. Run tests:

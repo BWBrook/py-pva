@@ -113,6 +113,158 @@ def risk_by_generation(
     return out
 
 
+def observed_by_generation_from_result(
+    result: PVAResult,
+    *,
+    quantiles: Sequence[float] = (0.05, 0.25, 0.75, 0.95),
+) -> pd.DataFrame:
+    if result.observed_trajectories is None:
+        return pd.DataFrame()
+    return observed_by_generation(result.observed_trajectories, quantiles=quantiles)
+
+
+def observed_by_generation(
+    observed_trajectories: list[pd.DataFrame],
+    *,
+    quantiles: Sequence[float] = (0.05, 0.25, 0.75, 0.95),
+) -> pd.DataFrame:
+    """Summarize simulated observed totals over time."""
+    if not observed_trajectories:
+        return pd.DataFrame(
+            columns=[
+                "generation",
+                "replicates",
+                "mean_observed_total",
+                "median_observed_total",
+            ]
+        )
+
+    generations = observed_trajectories[0]["generation"].to_numpy(dtype=int)
+    obs_list: list[np.ndarray] = []
+    for df in observed_trajectories:
+        gen = df["generation"].to_numpy(dtype=int)
+        if gen.shape != generations.shape or not np.array_equal(gen, generations):
+            raise ValueError("All observed trajectories must share the same generation grid.")
+        obs_list.append(df["observed_total"].to_numpy(dtype=float))
+
+    obs_arr = np.vstack(obs_list)
+    n_reps = int(obs_arr.shape[0])
+
+    q_list = sorted({float(q) for q in quantiles} | {0.5})
+    q_vals = np.quantile(obs_arr, q_list, axis=0, method="linear")
+
+    out = pd.DataFrame(
+        {
+            "generation": generations,
+            "replicates": n_reps,
+            "mean_observed_total": obs_arr.mean(axis=0),
+            "median_observed_total": q_vals[q_list.index(0.5)],
+        }
+    )
+    for q in quantiles:
+        pct = round(float(q) * 100)
+        out[f"q{pct:02d}_observed_total"] = q_vals[q_list.index(float(q))]
+    return out
+
+
+def observed_vs_true_by_generation_from_result(
+    result: PVAResult,
+    *,
+    quantiles: Sequence[float] = (0.05, 0.25, 0.75, 0.95),
+) -> pd.DataFrame:
+    """Join true risk summaries with observed summaries for convenience."""
+    if result.observed_trajectories is None:
+        return pd.DataFrame()
+    true_df = risk_by_generation_from_result(result, quantiles=quantiles)
+    obs_df = observed_by_generation_from_result(result, quantiles=quantiles)
+    if obs_df.empty:
+        return pd.DataFrame()
+    merged = true_df.merge(obs_df, on=["generation", "replicates"], how="left")
+    merged["mean_total_minus_mean_observed"] = merged["mean_total"] - merged["mean_observed_total"]
+    merged["median_total_minus_median_observed"] = (
+        merged["median_total"] - merged["median_observed_total"]
+    )
+    return merged
+
+
+def patch_observed_by_generation_from_result(
+    result: PVAResult,
+    *,
+    patch_names: Sequence[str],
+    quantiles: Sequence[float] = (0.05, 0.25, 0.75, 0.95),
+) -> pd.DataFrame:
+    if result.patch_observed_trajectories is None:
+        return pd.DataFrame()
+    return patch_observed_by_generation(
+        result.patch_observed_trajectories,
+        patch_names=patch_names,
+        quantiles=quantiles,
+    )
+
+
+def patch_observed_by_generation(
+    patch_observed_trajectories: list[pd.DataFrame],
+    *,
+    patch_names: Sequence[str],
+    quantiles: Sequence[float] = (0.05, 0.25, 0.75, 0.95),
+) -> pd.DataFrame:
+    if not patch_observed_trajectories:
+        return pd.DataFrame(
+            columns=[
+                "patch",
+                "generation",
+                "replicates",
+                "mean_observed_total",
+                "median_observed_total",
+            ]
+        )
+
+    patches = [str(p) for p in patch_names]
+    df0 = patch_observed_trajectories[0]
+    generations = None
+    for p in patches:
+        g = df0.loc[df0["patch"] == p, "generation"].sort_values(kind="stable").to_numpy(dtype=int)
+        if generations is None:
+            generations = g
+        else:
+            if g.shape != generations.shape or not np.array_equal(g, generations):
+                raise ValueError("All patches must share the same generation grid.")
+    assert generations is not None
+
+    n_reps = len(patch_observed_trajectories)
+    n_gens = int(generations.shape[0])
+    n_patches = len(patches)
+
+    obs_arr = np.zeros((n_reps, n_gens, n_patches), dtype=float)
+    for r, df in enumerate(patch_observed_trajectories):
+        for j, p in enumerate(patches):
+            sub = df.loc[df["patch"] == p].sort_values("generation", kind="stable")
+            gen = sub["generation"].to_numpy(dtype=int)
+            if gen.shape != generations.shape or not np.array_equal(gen, generations):
+                raise ValueError("All replicates must share the same generation grid per patch.")
+            obs_arr[r, :, j] = sub["observed_total"].to_numpy(dtype=float)
+
+    q_list = sorted({float(q) for q in quantiles} | {0.5})
+    rows: list[dict[str, object]] = []
+    for j, p in enumerate(patches):
+        arr = obs_arr[:, :, j]
+        q_vals = np.quantile(arr, q_list, axis=0, method="linear")
+        for i, gen in enumerate(generations):
+            row: dict[str, object] = {
+                "patch": p,
+                "generation": int(gen),
+                "replicates": n_reps,
+                "mean_observed_total": float(arr[:, i].mean()),
+                "median_observed_total": float(q_vals[q_list.index(0.5), i]),
+            }
+            for q in quantiles:
+                pct = round(float(q) * 100)
+                row[f"q{pct:02d}_observed_total"] = float(q_vals[q_list.index(float(q)), i])
+            rows.append(row)
+
+    return pd.DataFrame.from_records(rows)
+
+
 def genetics_by_generation_from_result(
     result: PVAResult,
     *,

@@ -94,6 +94,46 @@ def _read_genetics_trajectories_csv(path: Path) -> list[pd.DataFrame]:
     return out
 
 
+def _read_observed_trajectories_csv(path: Path) -> list[pd.DataFrame]:
+    try:
+        df = pd.read_csv(path)
+    except OSError as exc:
+        raise ValueError(f"Could not read file: {path}") from exc
+
+    required = {"replicate", "generation", "observed_total"}
+    missing = required - set(df.columns)
+    if missing:
+        missing_str = ", ".join(sorted(missing))
+        raise ValueError(f"observed_trajectories.csv missing columns: {missing_str}")
+
+    out: list[pd.DataFrame] = []
+    for _, g in df.groupby("replicate", sort=True):
+        g2 = g[["generation", "observed_total"]].copy()
+        g2 = g2.sort_values("generation", kind="stable").reset_index(drop=True)
+        out.append(g2)
+    return out
+
+
+def _read_patch_observed_trajectories_csv(path: Path) -> list[pd.DataFrame]:
+    try:
+        df = pd.read_csv(path)
+    except OSError as exc:
+        raise ValueError(f"Could not read file: {path}") from exc
+
+    required = {"replicate", "generation", "patch", "observed_total"}
+    missing = required - set(df.columns)
+    if missing:
+        missing_str = ", ".join(sorted(missing))
+        raise ValueError(f"patch_observed_trajectories.csv missing columns: {missing_str}")
+
+    out: list[pd.DataFrame] = []
+    for _, g in df.groupby("replicate", sort=True):
+        g2 = g[["generation", "patch", "observed_total"]].copy()
+        g2 = g2.sort_values("generation", kind="stable").reset_index(drop=True)
+        out.append(g2)
+    return out
+
+
 def _read_patch_genetics_trajectories_csv(path: Path) -> list[pd.DataFrame]:
     try:
         df = pd.read_csv(path)
@@ -191,10 +231,20 @@ def read_run_outputs(run_dir: str | Path) -> PVAResult:
     if patch_path.exists():
         patch_trajectories = _read_patch_trajectories_csv(patch_path)
 
+    observed_trajectories = None
+    obs_path = run_dir / "observed_trajectories.csv"
+    if obs_path.exists():
+        observed_trajectories = _read_observed_trajectories_csv(obs_path)
+
     genetics_trajectories = None
     genetics_path = run_dir / "genetics_trajectories.csv"
     if genetics_path.exists():
         genetics_trajectories = _read_genetics_trajectories_csv(genetics_path)
+
+    patch_observed_trajectories = None
+    patch_obs_path = run_dir / "patch_observed_trajectories.csv"
+    if patch_obs_path.exists():
+        patch_observed_trajectories = _read_patch_observed_trajectories_csv(patch_obs_path)
 
     patch_genetics_trajectories = None
     patch_genetics_path = run_dir / "patch_genetics_trajectories.csv"
@@ -204,8 +254,10 @@ def read_run_outputs(run_dir: str | Path) -> PVAResult:
     return PVAResult(
         trajectories=trajectories,
         patch_trajectories=patch_trajectories,
+        observed_trajectories=observed_trajectories,
         genetics_trajectories=genetics_trajectories,
         patch_genetics_trajectories=patch_genetics_trajectories,
+        patch_observed_trajectories=patch_observed_trajectories,
         quasi_extinction_times=times,
         summary=summary,
         metadata=metadata,

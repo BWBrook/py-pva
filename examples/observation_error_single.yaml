@@ -1,0 +1,60 @@
+# Observation error example for py-pva (single population).
+#
+# Produces additional artefacts:
+# - observed_trajectories.csv
+# - observed_by_generation.csv
+# - observed_vs_true_by_generation.csv
+# - plots/observed_vs_true.png
+schema_version: 10
+
+simulation:
+  time_steps: 50
+  replicates: 50
+  quasi_extinction:
+    criterion: any
+    total: 50
+    female: null
+    male: null
+  demo_noise: true
+  env_noise: true
+  seed: 12345
+  time_step_unit: years
+  time_step_length: 1.0
+
+model:
+  structure:
+    kind: age
+  trends: {}
+  genetics:
+    enabled: false
+  vital_rates:
+    female_survival: [0.5, 0.7, 0.6, 0.4, 0.2]
+    male_survival: [0.5, 0.7, 0.6, 0.4, 0.2]
+    female_fertility: [0.0, 2.0, 2.0, 1.0, 0.0]
+    male_fertility: [0.0, 0.0, 0.0, 0.0, 0.0]
+    env_sd_survival: 0.05
+    env_sd_fertility: 0.1
+  population:
+    initial_females: [50, 50, 0, 0, 0]
+    initial_males: [50, 50, 0, 0, 0]
+    carrying_capacity: 500
+    density_dependence: posthoc_cap
+    reproduction_age: 1
+    male_birth_prop: 0.5
+  actions: []
+  catastrophe:
+    events: []
+
+outputs:
+  make_plots: true
+
+uncertainty:
+  enabled: false
+
+observation:
+  enabled: true
+  kind: binomial
+  apply_to: total
+  detection_probability: 0.7
+  lognormal_cv: 0.0
+

@@ -13,6 +13,12 @@ breaking changes as the API stabilizes).
   - per-point outputs under `points/`
   - `sweep_summary.csv` + `.json`
   - a plot of quasi-extinction probability vs swept parameter (numeric sweeps)
+- Observation error support (`observation.*`, schema v10) producing standardized `observed_*.csv` outputs plus an
+  observed-vs-true plot (`plots/observed_vs_true.png`).
+- New CLI command `pva score` to compare run outputs to an observed total-count time series (RMSE/MAE + merged table).
+- New CLI command `pva fit`:
+  - `pva fit life-table` derives age-structured vital rates from a minimal `lx`/`mx` life table.
+  - `pva fit mark-recapture` estimates constant-parameter CJS values (`phi`, `p`) from a wide-format capture history CSV.
 - Management actions framework (`model.actions`) with standardized intervention logging:
   - scheduled and trigger-based actions
   - action types: harvest, supplementation, translocation/reintroduction

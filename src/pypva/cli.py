@@ -13,9 +13,12 @@ from ._version import __version__
 from .api import ConfigError, load_config, run, write_outputs
 from .config import template_config, write_yaml
 from .config_path import set_by_path
+from .fit import LifeTableSpec, fit_life_table
 from .gsa import GSASpecError, load_gsa_spec, run_gsa, write_gsa_outputs
 from .io.read import read_run_outputs
+from .mark_recapture import fit_cjs_constant, read_capture_history_csv
 from .metrics import risk_by_generation_from_result
+from .observation import compare_to_observed
 from .quasi_extinction import quasi_extinction_from_summary
 from .reporting import Reporter
 
@@ -134,6 +137,86 @@ def _build_parser() -> argparse.ArgumentParser:
         "--overwrite",
         action="store_true",
         help="Allow writing into a non-empty output directory when using --out.",
+    )
+
+    score_p = sub.add_parser(
+        "score",
+        help="Compare run outputs to an observed time series (basic offline utilities).",
+    )
+    score_p.add_argument(
+        "run_dir", help="Path to a run output folder (with trajectories.csv, etc)."
+    )
+    score_p.add_argument(
+        "--observed",
+        required=True,
+        help="Path to observed counts CSV (columns: generation, observed_total by default).",
+    )
+    score_p.add_argument("--out", required=True, help="Output directory for the score report.")
+    score_p.add_argument(
+        "--overwrite", action="store_true", help="Allow writing into a non-empty output directory."
+    )
+    score_p.add_argument("--no-plots", action="store_true", help="Skip generating plots.")
+    score_p.add_argument(
+        "--generation-col",
+        default="generation",
+        help="Column name in the observed CSV for generation/time step.",
+    )
+    score_p.add_argument(
+        "--value-col",
+        default="observed_total",
+        help="Column name in the observed CSV for observed total counts.",
+    )
+
+    fit_p = sub.add_parser(
+        "fit",
+        help="Fit/derive model inputs from simple practitioner data (offline utilities).",
+    )
+    fit_sub = fit_p.add_subparsers(dest="fit_command", required=True)
+
+    lt_p = fit_sub.add_parser(
+        "life-table",
+        help="Derive age-structured vital rates from a minimal lx/mx life table.",
+    )
+    lt_p.add_argument("life_table", help="Path to life table YAML (lx/mx).")
+    lt_p.add_argument("--out", required=True, help="Output directory for fit artefacts.")
+    lt_p.add_argument(
+        "--overwrite", action="store_true", help="Allow writing into a non-empty output directory."
+    )
+    lt_p.add_argument("--no-plots", action="store_true", help="Skip generating plots.")
+
+    mr_p = fit_sub.add_parser(
+        "mark-recapture",
+        help=(
+            "Estimate apparent survival (phi) and detection (p) from a wide-format capture "
+            "history CSV using a simple grid search (constant-parameter CJS)."
+        ),
+    )
+    mr_p.add_argument("capture_history", help="Path to a capture history CSV (wide format).")
+    mr_p.add_argument("--out", required=True, help="Output directory for fit artefacts.")
+    mr_p.add_argument(
+        "--overwrite", action="store_true", help="Allow writing into a non-empty output directory."
+    )
+    mr_p.add_argument("--no-plots", action="store_true", help="Skip generating plots.")
+    mr_p.add_argument(
+        "--grid",
+        type=int,
+        default=51,
+        help="Grid size per parameter (phi and p). Total evaluations = grid^2.",
+    )
+    mr_p.add_argument(
+        "--epsilon",
+        type=float,
+        default=1e-3,
+        help="Avoid evaluating exactly 0 or 1; values are in [epsilon, 1-epsilon].",
+    )
+    mr_p.add_argument(
+        "--classes",
+        type=int,
+        default=None,
+        help=(
+            "Optional: if provided, also write a `derived_vital_rates.yaml` snippet with a "
+            "constant survival schedule of this length."
+        ),
     )
 
     gsa_p = sub.add_parser(
@@ -703,6 +786,21 @@ def main(argv: list[str] | None = None) -> None:
                     raise SystemExit(3) from None
 
             for name in [
+                "observed_trajectories.csv",
+                "observed_by_generation.csv",
+                "observed_vs_true_by_generation.csv",
+            ]:
+                src = run_dir / name
+                if not src.exists():
+                    continue
+                dst = dest_dir / name
+                try:
+                    dst.write_bytes(src.read_bytes())
+                except OSError as exc:
+                    print(str(exc), file=sys.stderr)
+                    raise SystemExit(3) from None
+
+            for name in [
                 "genetics_trajectories.csv",
                 "genetics_by_generation.csv",
             ]:
@@ -722,6 +820,8 @@ def main(argv: list[str] | None = None) -> None:
                 "occupancy_by_generation.csv",
                 "patch_colonization_events.csv",
                 "interventions_applied.csv",
+                "patch_observed_trajectories.csv",
+                "patch_observed_by_generation.csv",
                 "patch_genetics_trajectories.csv",
                 "patch_genetics_by_generation.csv",
             ]:
@@ -740,6 +840,8 @@ def main(argv: list[str] | None = None) -> None:
                 "plots/extinction_hist.png",
                 "plots/risk_over_time.png",
             ]
+            if result.observed_trajectories is not None:
+                plots.append("plots/observed_vs_true.png")
             if result.genetics_trajectories is not None:
                 plots.append("plots/genetics_over_time.png")
             if result.patch_trajectories is not None:
@@ -771,6 +873,8 @@ def main(argv: list[str] | None = None) -> None:
         reporter.plot_trajectories(plots_dir / "trajectories.png")
         reporter.plot_extinction_hist(plots_dir / "extinction_hist.png")
         reporter.plot_risk_over_time(plots_dir / "risk_over_time.png")
+        if result.observed_trajectories is not None:
+            reporter.plot_observed_vs_true_over_time(plots_dir / "observed_vs_true.png")
         if result.genetics_trajectories is not None:
             reporter.plot_genetics_over_time(plots_dir / "genetics_over_time.png")
         if result.patch_trajectories is not None:
@@ -795,6 +899,291 @@ def main(argv: list[str] | None = None) -> None:
         print(reporter.summary_table().to_string(index=False))
         print(f"Wrote report outputs to: {dest_dir.resolve()}")
         return
+
+    if args.command == "score":
+        out_dir = Path(args.out)
+        try:
+            _ensure_output_dir(out_dir, overwrite=args.overwrite)
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(3) from None
+
+        try:
+            result = read_run_outputs(args.run_dir)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(3) from None
+
+        try:
+            obs_df = pd.read_csv(args.observed)
+        except OSError as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(3) from None
+
+        gen_col = str(args.generation_col)
+        val_col = str(args.value_col)
+        missing = {gen_col, val_col} - set(obs_df.columns)
+        if missing:
+            missing_str = ", ".join(sorted(missing))
+            print(f"Observed CSV is missing required columns: {missing_str}", file=sys.stderr)
+            raise SystemExit(2)
+
+        obs_df = obs_df[[gen_col, val_col]].rename(
+            columns={gen_col: "generation", val_col: "observed_total"}
+        )
+        obs_df["generation"] = obs_df["generation"].astype(int)
+        obs_df["observed_total"] = obs_df["observed_total"].astype(float)
+        obs_df = obs_df.sort_values("generation", kind="stable").reset_index(drop=True)
+
+        pred = risk_by_generation_from_result(result)
+        merged = obs_df.merge(pred, on="generation", how="left")
+
+        if merged["mean_total"].isna().any():
+            bad = merged.loc[merged["mean_total"].isna(), "generation"].tolist()
+            print(
+                "Observed data includes generations outside the run horizon: "
+                + ", ".join(str(int(x)) for x in bad),
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+
+        metrics = {
+            "mean_total": compare_to_observed(
+                observed=merged["observed_total"].to_numpy(dtype=float),
+                predicted=merged["mean_total"].to_numpy(dtype=float),
+            ),
+            "median_total": compare_to_observed(
+                observed=merged["observed_total"].to_numpy(dtype=float),
+                predicted=merged["median_total"].to_numpy(dtype=float),
+            ),
+        }
+
+        _write_json(
+            out_dir / "score.json",
+            {
+                "package_version": __version__,
+                "run": {
+                    "schema_version": int(result.metadata.schema_version),
+                    "config_hash": result.metadata.config_hash,
+                    "base_seed": int(result.metadata.base_seed),
+                },
+                "observed": {
+                    "rows": int(obs_df.shape[0]),
+                    "generation_col": gen_col,
+                    "value_col": val_col,
+                },
+                "metrics": metrics,
+            },
+        )
+
+        obs_df.to_csv(out_dir / "observed.csv", index=False)
+        merged.to_csv(out_dir / "observed_vs_simulated.csv", index=False)
+
+        if not args.no_plots:
+            plots_dir = out_dir / "plots"
+            plots_dir.mkdir(parents=True, exist_ok=True)
+            import matplotlib.pyplot as plt
+
+            fig, ax = plt.subplots(figsize=(8, 4))
+            x = merged["generation"]
+            if "q25_total" in merged.columns and "q75_total" in merged.columns:
+                ax.fill_between(
+                    x,
+                    merged["q25_total"],
+                    merged["q75_total"],
+                    alpha=0.15,
+                    label="Simulated q25-q75",
+                )
+            ax.plot(x, merged["median_total"], linewidth=2, label="Simulated median total")
+            ax.scatter(x, merged["observed_total"], color="black", s=20, label="Observed")
+            unit = str(result.summary.get("time_step_unit", "years")).strip() or "time steps"
+            xlabel = "Year" if unit.lower() in {"year", "years"} else f"Time step ({unit})"
+            ax.set_xlabel(xlabel)
+            ax.set_ylabel("Total population size")
+            ax.set_title("Observed vs simulated totals")
+            ax.legend()
+            fig.tight_layout()
+            fig.savefig(plots_dir / "observed_vs_simulated.png")
+            plt.close(fig)
+
+        print(f"Wrote score outputs to: {out_dir.resolve()}")
+        return
+
+    if args.command == "fit":
+        out_dir = Path(args.out)
+        try:
+            _ensure_output_dir(out_dir, overwrite=args.overwrite)
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(3) from None
+
+        if args.fit_command == "life-table":
+            import yaml
+
+            in_path = Path(args.life_table)
+            try:
+                raw = yaml.safe_load(in_path.read_text(encoding="utf-8")) or {}
+            except OSError as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(3) from None
+            except yaml.YAMLError as exc:
+                print(f"Invalid YAML: {in_path}", file=sys.stderr)
+                raise SystemExit(2) from exc
+
+            if not isinstance(raw, dict):
+                print("Life table root must be a mapping.", file=sys.stderr)
+                raise SystemExit(2)
+
+            allowed = {"lx", "mx", "plus_group_survival", "male_birth_prop"}
+            unknown = set(raw) - allowed
+            if unknown:
+                print(
+                    f"Life table YAML has unknown keys: {', '.join(sorted(unknown))}. "
+                    f"Allowed keys: {', '.join(sorted(allowed))}",
+                    file=sys.stderr,
+                )
+                raise SystemExit(2)
+
+            try:
+                lt_spec = LifeTableSpec(
+                    lx=[float(x) for x in (raw.get("lx") or [])],
+                    mx=[float(x) for x in (raw.get("mx") or [])],
+                    plus_group_survival=float(raw.get("plus_group_survival", 0.0)),
+                    male_birth_prop=float(raw.get("male_birth_prop", 0.5)),
+                )
+                lt_fit = fit_life_table(lt_spec)
+            except (TypeError, ValueError) as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(2) from None
+
+            (out_dir / "life_table.normalized.yaml").write_text(
+                yaml.safe_dump(dataclasses.asdict(lt_spec), sort_keys=True),
+                encoding="utf-8",
+            )
+            _write_json(out_dir / "fit_summary.json", lt_fit.to_dict())
+            _write_json(
+                out_dir / "fit_metadata.json",
+                {
+                    "package_version": __version__,
+                    "method": "life_table_to_age_model",
+                    "input_hash": lt_fit.input_hash,
+                },
+            )
+
+            derived = {
+                "model": {
+                    "vital_rates": {
+                        "female_survival": lt_fit.female_survival,
+                        "male_survival": lt_fit.male_survival,
+                        "female_fertility": lt_fit.female_fertility,
+                        "male_fertility": lt_fit.male_fertility,
+                        "env_sd_survival": 0.0,
+                        "env_sd_fertility": 0.0,
+                    }
+                }
+            }
+            (out_dir / "derived_vital_rates.yaml").write_text(
+                yaml.safe_dump(derived, sort_keys=True),
+                encoding="utf-8",
+            )
+
+            proj = pd.DataFrame(lt_fit.projection_matrix_female)
+            proj.to_csv(out_dir / "projection_matrix_female.csv", index=False)
+
+            if not args.no_plots:
+                plots_dir = out_dir / "plots"
+                plots_dir.mkdir(parents=True, exist_ok=True)
+                import matplotlib.pyplot as plt
+
+                fig, ax = plt.subplots(figsize=(8, 4))
+                x = list(range(len(lt_fit.stable_age_distribution_female)))
+                ax.bar(x, lt_fit.stable_age_distribution_female, color="steelblue")
+                ax.set_xlabel("Age class")
+                ax.set_ylabel("Stable fraction (female)")
+                ax.set_title(f"Stable age distribution (lambda={lt_fit.lambda_female:.3f})")
+                fig.tight_layout()
+                fig.savefig(plots_dir / "stable_age_distribution_female.png")
+                plt.close(fig)
+
+            print(f"Wrote fit outputs to: {out_dir.resolve()}")
+            return
+
+        if args.fit_command == "mark-recapture":
+            in_path = Path(args.capture_history)
+            try:
+                histories, occasions = read_capture_history_csv(in_path)
+                mr_fit = fit_cjs_constant(
+                    histories,
+                    grid_size=int(args.grid),
+                    epsilon=float(args.epsilon),
+                )
+            except (OSError, ValueError) as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(2) from None
+
+            try:
+                (out_dir / "capture_history.csv").write_bytes(in_path.read_bytes())
+            except OSError as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(3) from None
+
+            _write_json(
+                out_dir / "mark_recapture_fit.json",
+                {
+                    "package_version": __version__,
+                    "method": "cjs_constant_grid",
+                    "occasions": list(occasions),
+                    "fit": mr_fit.to_dict(),
+                },
+            )
+
+            if args.classes is not None:
+                classes = int(args.classes)
+                if classes <= 0:
+                    print("--classes must be >= 1", file=sys.stderr)
+                    raise SystemExit(2)
+
+                import yaml
+
+                derived = {
+                    "model": {
+                        "vital_rates": {
+                            "female_survival": [float(mr_fit.phi)] * classes,
+                            "male_survival": [float(mr_fit.phi)] * classes,
+                            "female_fertility": [0.0] * classes,
+                            "male_fertility": [0.0] * classes,
+                            "env_sd_survival": 0.0,
+                            "env_sd_fertility": 0.0,
+                        }
+                    }
+                }
+                (out_dir / "derived_vital_rates.yaml").write_text(
+                    yaml.safe_dump(derived, sort_keys=True),
+                    encoding="utf-8",
+                )
+
+            if not args.no_plots:
+                plots_dir = out_dir / "plots"
+                plots_dir.mkdir(parents=True, exist_ok=True)
+                import matplotlib.pyplot as plt
+
+                capture_rate = histories.mean(axis=0)
+                fig, ax = plt.subplots(figsize=(8, 4))
+                ax.plot(range(len(occasions)), capture_rate, marker="o")
+                ax.set_xticks(range(len(occasions)))
+                ax.set_xticklabels(occasions, rotation=45, ha="right")
+                ax.set_xlabel("Occasion")
+                ax.set_ylabel("Capture rate")
+                ax.set_title("Capture rate by occasion")
+                fig.tight_layout()
+                fig.savefig(plots_dir / "capture_rate_by_occasion.png")
+                plt.close(fig)
+
+            print(f"Wrote fit outputs to: {out_dir.resolve()}")
+            return
+
+        print("Unknown fit subcommand.", file=sys.stderr)
+        raise SystemExit(2)
 
     if args.command == "gsa":
         out_dir = Path(args.out)

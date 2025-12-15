@@ -22,3 +22,6 @@ Current example configs:
 - `genetics_drift_single.yaml` — genetics proxy tracking (drift only; single-pop).
 - `genetics_rescue_single.yaml` — inbreeding depression + a supplementation “genetic rescue” pulse (single-pop).
 - `genetics_metapop_rescue.yaml` — metapop genetics outputs + external reintroduction with a low-`F` source.
+- `observation_error_single.yaml` — observation error model producing `observed_*.csv` outputs for “observed N”.
+- `life_table_toy.yaml` — input file for `pva fit life-table` (derive age-structured vital rates from lx/mx).
+- `data/mark_recapture_toy.csv` — toy capture-history dataset for `pva fit mark-recapture`.

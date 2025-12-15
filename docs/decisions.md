@@ -535,3 +535,58 @@ When `model.genetics.enabled: true`, the engine tracks per replicate (and per pa
 **Rationale:** Practitioners need a credible, deterministic “genetics risk signal” (and genetic rescue workflow) without
 adding an individual-based engine or allele-frequency machinery. The proxy approach supports triage, sensitivity, and
 management planning while keeping the core simulation reproducible and offline-first.
+
+## 2025-12-15 — Observation error + observed-data utilities (schema v10)
+
+**Decision:** Add an optional, output-only observation error model (`observation.*`) that generates synthetic
+“observed total abundance” time series without affecting the demographic simulation.
+
+Observation model semantics:
+
+- Observation error is simulated **after** each replicate’s true trajectory is produced (no feedback into dynamics).
+- Observation RNG is derived deterministically from each replicate seed using a dedicated stream (does not perturb the
+  simulation seed schedule).
+- Supported `observation.kind` models (basic, transparent):
+  - `binomial`: `observed ~ Binomial(true_total, detection_probability)`
+  - `lognormal`: `observed ~ round(true_total * LogNormal(mean=1, cv=lognormal_cv))`
+  - `poisson`: `observed ~ Poisson(true_total)`
+- `observation.apply_to` controls scope (`total|patches|both`) to support metapopulation workflows.
+
+Standard artefacts when enabled:
+
+- `observed_trajectories.csv`, `observed_by_generation.csv`, `observed_vs_true_by_generation.csv`
+- metapop only: `patch_observed_trajectories.csv`, `patch_observed_by_generation.csv`
+- plot: `plots/observed_vs_true.png`
+
+Also add a minimal CLI scoring tool:
+
+- `pva score <run_dir> --observed observed.csv --out score/` producing `score.json` and a simple observed-vs-simulated
+  plot (optional).
+
+**Rationale:** Practitioners frequently need to reason about both “true” abundance (model state) and “observed”
+abundance (measurement process). Making this explicit avoids mixing process noise with observation noise, while keeping
+the engine offline-first and reproducible.
+
+## 2025-12-15 — Fit helpers v1: life tables and mark–recapture on-ramps
+
+**Decision:** Provide minimal, offline helper workflows under `pva fit` for deriving model-ready parameters from common
+data formats, without claiming full statistical inference.
+
+Life-table helper:
+
+- `pva fit life-table <life_table.yaml> --out ...` derives age-specific survival from a survivorship curve `lx` via:
+  `S_i = lx[i+1] / lx[i]` (with an explicit `plus_group_survival` for the terminal class).
+- Produces a projection-matrix summary consistent with py-pva’s **post-survival** reproduction semantics (births from
+  survivors).
+
+Mark–recapture helper:
+
+- `pva fit mark-recapture <capture_history.csv> --out ...` reads a minimal wide-format capture history table (0/1 by
+  occasion) and estimates constant-parameter CJS values:
+  - `phi` (apparent survival)
+  - `p` (detection probability)
+  using a deterministic grid search (no SciPy dependency).
+
+**Rationale:** This is the smallest credible “on-ramp” from field-style inputs to a model configuration, while keeping
+the project dependency footprint small and results reproducible. Full statistical inference can be layered later without
+changing the core simulation engine.

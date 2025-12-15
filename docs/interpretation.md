@@ -59,6 +59,19 @@ If the run enables genetics (`model.genetics.enabled: true`), `summary.json` wil
 
 These values are **proxies** intended for screening/triage, not a replacement for a full population genetics model.
 
+### `observation_enabled` and `observation.*` (optional)
+
+If the run enables observation error (`observation.enabled: true`), `summary.json` will include:
+
+- `observation_enabled: true`
+- `observation.kind`, `observation.apply_to` and the configured parameters
+- `observation.mean_true_total_by_end` and `observation.mean_observed_total_by_end` (when total observations are enabled)
+
+Interpretation note:
+
+- “Observed” values here are **synthetic measurements** produced from the simulated “true” totals. They do not feed back
+  into the demographic dynamics.
+
 ## Choosing a sensible quasi-extinction threshold
 
 The quasi-extinction thresholds should represent the population level below which the population is effectively
@@ -91,6 +104,34 @@ Notes:
 - After a replicate reaches quasi-extinction, the remaining time steps are padded with zeros in exports.
 - If you set a carrying capacity `K`, totals are strictly bounded: `total <= K`.
 - Plots label the x-axis using `simulation.time_step_unit` (default: years).
+
+## Observation error outputs (`observation.*`)
+
+If observation error is enabled (`observation.enabled: true`), the run folder includes additional artefacts:
+
+- `observed_trajectories.csv`: observed total counts per replicate per time step
+- `observed_by_generation.csv`: mean/median/quantiles of observed totals across replicates
+- `observed_vs_true_by_generation.csv`: a convenience join of simulated true summaries and observed summaries
+- `plots/observed_vs_true.png`: a quick visual check of how observation error distorts the totals
+
+Interpretation note:
+
+- These artefacts are for **observation-model realism** and for creating synthetic “field data” to test workflows.
+  They do not imply that the simulator is “fitting” to observed data.
+
+## Comparing to observed counts (`pva score`)
+
+If you have a real (or synthetic) observed time series of total counts, you can generate a small scoring report:
+
+```bash
+pva score <run_dir> --observed observed_counts.csv --out score_report/
+```
+
+This produces:
+
+- `observed_vs_simulated.csv` (observed series merged with simulated summaries)
+- `score.json` with basic error metrics (RMSE/MAE against mean and median trajectories)
+- `plots/observed_vs_simulated.png` (unless `--no-plots`)
 
 ## Density dependence and carrying capacity (`model.population.*`)
 
@@ -387,6 +428,7 @@ If plotting is enabled, you will also see:
 - `plots/extinction_hist.png`: a histogram of **time to quasi-extinction** (or extinction when the threshold definition
   is literal extinction).
 - `plots/risk_over_time.png`: the fraction of replicates at/below the threshold by generation.
+- `plots/observed_vs_true.png` (when observation error is enabled): mean observed vs mean true totals over time.
 - `plots/genetics_over_time.png` (when genetics is enabled): mean genetics proxies (`F` and `H`) over time.
 
 For metapopulation runs, additional plots are produced:
@@ -412,6 +454,50 @@ To write a self-contained report folder elsewhere:
 ```bash
 pva report <run_dir> --out <report_dir>
 ```
+
+## Deriving model inputs from data (`pva fit`)
+
+py-pva includes minimal, offline helper workflows to turn common field-style inputs into model-ready parameters.
+
+### Life table → age-structured vital rates (`pva fit life-table`)
+
+This helper converts a minimal life table (survivorship `lx` and fecundity `mx`) into:
+
+- derived survival probabilities by age class, and
+- a projection-matrix summary consistent with the engine’s **post-survival** reproduction semantics.
+
+Run:
+
+```bash
+pva fit life-table examples/life_table_toy.yaml --out fit_life_table/
+```
+
+Key outputs:
+
+- `derived_vital_rates.yaml` (snippet you can copy into a run config)
+- `projection_matrix_female.csv` (expected female-only projection under deterministic assumptions)
+- `fit_summary.json` (includes `lambda_female` and a stable age distribution)
+
+### Mark–recapture import helper (`pva fit mark-recapture`)
+
+This helper reads a wide-format capture history table (0/1 by occasion) and estimates:
+
+- `phi`: apparent survival per interval
+- `p`: detection/recapture probability per occasion
+
+using a simple grid-search fit of a **constant-parameter CJS model** (Cormack–Jolly–Seber).
+
+Run:
+
+```bash
+pva fit mark-recapture examples/data/mark_recapture_toy.csv --out fit_mark_recapture/
+```
+
+Important caveats:
+
+- This is a **minimal on-ramp** (not a full statistical analysis pipeline).
+- The fitted `phi` is *apparent* survival and is confounded with permanent emigration.
+- The model is time-constant (`phi` and `p` do not vary by year/occasion).
 
 ## Scenario comparisons (`pva compare`)
 

@@ -6,11 +6,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .config import PVAConfig, QuasiExtinctionConfig
+from .config import ObservationErrorConfig, PVAConfig, QuasiExtinctionConfig
 from .genetics import GeneticsState
 from .model.catastrophe import CatastropheEngine
 from .model.population import Population
 from .model.sampling import deterministic_multinomial
+from .observation import observation_rng, simulate_observed_totals
 from .uncertainty import apply_capacity_multiplier, sample_multiplier
 
 
@@ -18,11 +19,14 @@ from .uncertainty import apply_capacity_multiplier, sample_multiplier
 class SimulationResult:
     trajectories: list[pd.DataFrame]
     genetics_trajectories: list[pd.DataFrame] | None
+    observed_trajectories: list[pd.DataFrame] | None
     patch_trajectories: list[pd.DataFrame] | None
     patch_names: list[str] | None
     patch_genetics_trajectories: list[pd.DataFrame] | None
+    patch_observed_trajectories: list[pd.DataFrame] | None
     quasi_extinction_times: list[float]
     quasi_extinction: QuasiExtinctionConfig
+    observation: ObservationErrorConfig
     replicate_seeds: list[int]
     demo_noise_enabled: bool
     env_noise_enabled: bool
@@ -41,6 +45,11 @@ class SimulationResult:
         times = [t for t in self.quasi_extinction_times if t < np.inf]
         mean_time = float(np.mean(times)) if times else float("nan")
         median_time = float(np.median(times)) if times else float("nan")
+
+        obs_enabled = bool(self.observation.enabled)
+        obs_kind = str(self.observation.kind)
+        obs_apply_to = str(self.observation.apply_to)
+
         payload: dict[str, Any] = {
             "replicates": n_replicates,
             "quasi_extinct": n_extinct,
@@ -58,11 +67,35 @@ class SimulationResult:
             "env_noise_enabled": bool(self.env_noise_enabled),
             "metapopulation_enabled": bool(self.patch_trajectories is not None),
             "genetics_enabled": bool(self.genetics_trajectories is not None),
+            "observation_enabled": obs_enabled,
             "parameter_uncertainty": self.parameter_uncertainty,
             "parameter_uncertainty_enabled": bool(self.parameter_uncertainty.get("enabled", False)),
             "time_step_unit": str(self.time_step_unit),
             "time_step_length": self.time_step_length,
         }
+
+        payload["observation"] = {
+            "enabled": obs_enabled,
+            "kind": obs_kind,
+            "apply_to": obs_apply_to,
+            "detection_probability": float(self.observation.detection_probability),
+            "lognormal_cv": float(self.observation.lognormal_cv),
+        }
+
+        if self.observed_trajectories is not None:
+            obs_end: list[float] = []
+            true_end: list[float] = []
+            for df_true, df_obs in zip(self.trajectories, self.observed_trajectories, strict=True):
+                if df_true.empty or df_obs.empty:
+                    continue
+                true_end.append(float(df_true.iloc[-1]["total"]))
+                obs_end.append(float(df_obs.iloc[-1]["observed_total"]))
+            payload["observation"]["mean_true_total_by_end"] = (
+                float(np.mean(true_end)) if true_end else float("nan")
+            )
+            payload["observation"]["mean_observed_total_by_end"] = (
+                float(np.mean(obs_end)) if obs_end else float("nan")
+            )
 
         # Management action summary (event log is exported separately).
         counts: dict[str, int] = {}
@@ -267,9 +300,21 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
     trajectories: list[pd.DataFrame] = []
     genetics_trajectories: list[pd.DataFrame] | None = [] if model.genetics.enabled else None
     patch_trajectories: list[pd.DataFrame] | None = [] if model.metapopulation is not None else None
+    observed_trajectories: list[pd.DataFrame] | None = (
+        [] if cfg.observation.enabled and cfg.observation.apply_to in {"total", "both"} else None
+    )
     quasi_extinction_times: list[float] = []
     patch_genetics_trajectories: list[pd.DataFrame] | None = (
         [] if (model.genetics.enabled and model.metapopulation is not None) else None
+    )
+    patch_observed_trajectories: list[pd.DataFrame] | None = (
+        []
+        if (
+            model.metapopulation is not None
+            and cfg.observation.enabled
+            and cfg.observation.apply_to in {"patches", "both"}
+        )
+        else None
     )
     action_events: list[dict[str, Any]] = []
     catastrophe_events: list[dict[str, Any]] = []
@@ -492,9 +537,25 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                             }
                         )
 
-            trajectories.append(pd.DataFrame.from_records(records))
+            df = pd.DataFrame.from_records(records)
+            trajectories.append(df)
             if genetics_trajectories is not None:
                 genetics_trajectories.append(pd.DataFrame.from_records(gen_records))
+            if observed_trajectories is not None:
+                obs_rng = observation_rng(seed, stream=0)
+                obs = simulate_observed_totals(
+                    df["total"].to_numpy(dtype=int),
+                    model=cfg.observation,
+                    rng=obs_rng,
+                )
+                observed_trajectories.append(
+                    pd.DataFrame(
+                        {
+                            "generation": df["generation"].to_numpy(dtype=int),
+                            "observed_total": obs,
+                        }
+                    )
+                )
             quasi_extinction_times.append(extinct_at)
             continue
 
@@ -943,13 +1004,46 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                         }
                     )
 
-        trajectories.append(pd.DataFrame.from_records(meta_records))
+        meta_df = pd.DataFrame.from_records(meta_records)
+        trajectories.append(meta_df)
         if genetics_trajectories is not None:
             genetics_trajectories.append(pd.DataFrame.from_records(meta_gen_records))
         assert patch_trajectories is not None
-        patch_trajectories.append(pd.DataFrame.from_records(meta_patch_records))
+        patch_df = pd.DataFrame.from_records(meta_patch_records)
+        patch_trajectories.append(patch_df)
         if patch_genetics_trajectories is not None:
             patch_genetics_trajectories.append(pd.DataFrame.from_records(meta_patch_gen_records))
+        if observed_trajectories is not None:
+            obs_rng = observation_rng(seed, stream=0)
+            obs = simulate_observed_totals(
+                meta_df["total"].to_numpy(dtype=int),
+                model=cfg.observation,
+                rng=obs_rng,
+            )
+            observed_trajectories.append(
+                pd.DataFrame(
+                    {
+                        "generation": meta_df["generation"].to_numpy(dtype=int),
+                        "observed_total": obs,
+                    }
+                )
+            )
+        if patch_observed_trajectories is not None:
+            obs_rng = observation_rng(seed, stream=1)
+            obs = simulate_observed_totals(
+                patch_df["total"].to_numpy(dtype=int),
+                model=cfg.observation,
+                rng=obs_rng,
+            )
+            patch_observed_trajectories.append(
+                pd.DataFrame(
+                    {
+                        "generation": patch_df["generation"].to_numpy(dtype=int),
+                        "patch": patch_df["patch"].astype(str),
+                        "observed_total": obs,
+                    }
+                )
+            )
         quasi_extinction_times.append(extinct_at)
 
     def _stats(values: list[float]) -> dict[str, float]:
@@ -1007,11 +1101,14 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
     return SimulationResult(
         trajectories=trajectories,
         genetics_trajectories=genetics_trajectories,
+        observed_trajectories=observed_trajectories,
         patch_trajectories=patch_trajectories,
         patch_names=patch_names,
         patch_genetics_trajectories=patch_genetics_trajectories,
+        patch_observed_trajectories=patch_observed_trajectories,
         quasi_extinction_times=quasi_extinction_times,
         quasi_extinction=cfg.simulation.quasi_extinction,
+        observation=cfg.observation,
         replicate_seeds=replicate_seeds,
         demo_noise_enabled=bool(cfg.simulation.demo_noise),
         env_noise_enabled=bool(cfg.simulation.env_noise),

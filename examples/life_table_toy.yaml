@@ -1,0 +1,11 @@
+# Minimal life table example for `pva fit life-table`.
+#
+# Semantics:
+# - `lx[i]` is survivorship to the start of age class i (relative; lx[0] must be > 0).
+# - `mx[i]` is births per female in age class i per time step.
+# - `plus_group_survival` is survival within the terminal age class.
+lx: [1.0, 0.8, 0.6, 0.3]
+mx: [0.0, 0.0, 1.5, 1.0]
+plus_group_survival: 0.0
+male_birth_prop: 0.5
+

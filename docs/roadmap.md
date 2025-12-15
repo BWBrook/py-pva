@@ -101,9 +101,9 @@ The long-run goal is a credible open-source replacement for mainstream PVA workf
 
 ## Data + estimation helpers (0.8.x line)
 
-- [ ] **WP-060**: Observation error simulation + “compare to observed” utilities (basic; offline)
-- [ ] **WP-061**: Fit helpers v1 (estimate matrix/vital rates from simple inputs; reproducible)
-- [ ] **WP-062**: Mark–recapture import helper (minimal viable pipeline; documented, tested)
+- [x] **WP-060**: Observation error simulation + “compare to observed” utilities (basic; offline)
+- [x] **WP-061**: Fit helpers v1 (estimate matrix/vital rates from simple inputs; reproducible)
+- [x] **WP-062**: Mark–recapture import helper (minimal viable pipeline; documented, tested)
 
 ## Reporting + packaging polish (0.9.x line)
 

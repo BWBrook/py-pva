@@ -18,7 +18,7 @@ class ConfigError(ValueError):
     """Raised when a configuration file is invalid."""
 
 
-CURRENT_SCHEMA_VERSION = 9
+CURRENT_SCHEMA_VERSION = 10
 
 
 def _require(condition: bool, message: str) -> None:
@@ -1401,6 +1401,45 @@ class ParameterUncertaintyConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class ObservationErrorConfig:
+    """Observation error model for simulated 'observed N'.
+
+    This is intended for producing synthetic observations that can be compared
+    to field data (outside this config), without affecting the underlying
+    demographic simulation.
+    """
+
+    enabled: bool = False
+    kind: str = "binomial"  # binomial|lognormal|poisson
+    apply_to: str = "total"  # total|patches|both
+
+    # binomial: observed ~ Binomial(true_total, detection_probability)
+    detection_probability: float = 1.0
+
+    # lognormal: observed ~ round(true_total * lognormal(mu, sigma)), with mu chosen so E[mult]=1.
+    lognormal_cv: float = 0.0
+
+    def validate(self) -> None:
+        allowed = {"binomial", "lognormal", "poisson"}
+        _require(
+            self.kind in allowed,
+            f"observation.kind must be one of {sorted(allowed)}",
+        )
+        _require(
+            self.apply_to in {"total", "patches", "both"},
+            "observation.apply_to must be one of: total, patches, both",
+        )
+        _require(
+            0.0 <= float(self.detection_probability) <= 1.0,
+            "observation.detection_probability must be in [0, 1]",
+        )
+        _require(
+            float(self.lognormal_cv) >= 0.0,
+            "observation.lognormal_cv must be >= 0",
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class PVAConfig:
     simulation: SimulationConfig
     model: ModelConfig
@@ -1409,6 +1448,7 @@ class PVAConfig:
     uncertainty: ParameterUncertaintyConfig = dataclasses.field(
         default_factory=ParameterUncertaintyConfig
     )
+    observation: ObservationErrorConfig = dataclasses.field(default_factory=ObservationErrorConfig)
 
     def validate(self) -> None:
         _require(
@@ -1421,6 +1461,7 @@ class PVAConfig:
         self.simulation.validate()
         self.model.validate()
         self.uncertainty.validate()
+        self.observation.validate()
         if self.uncertainty.enabled:
             caps: list[int | None] = []
             if self.model.population is not None:
@@ -1467,6 +1508,7 @@ class PVAConfig:
             "model": model,
             "outputs": dataclasses.asdict(self.outputs),
             "uncertainty": dataclasses.asdict(self.uncertainty),
+            "observation": dataclasses.asdict(self.observation),
         }
 
     def normalized_yaml(self) -> str:
@@ -1518,6 +1560,7 @@ def template_config() -> PVAConfig:
             fertility_multiplier=MultiplierDistributionConfig(dist="fixed", value=1.0),
             carrying_capacity_multiplier=MultiplierDistributionConfig(dist="fixed", value=1.0),
         ),
+        observation=ObservationErrorConfig(enabled=False),
     )
 
 
@@ -1909,6 +1952,19 @@ def _migrate_v8_to_v9(data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _migrate_v9_to_v10(data: dict[str, Any]) -> dict[str, Any]:
+    """Migrate schema v9 -> v10.
+
+    v10 introduces:
+
+    - `observation` (optional observation error model for simulated 'observed N').
+    """
+    out: dict[str, Any] = dict(data)
+    out["schema_version"] = 10
+    out.setdefault("observation", {})
+    return out
+
+
 def _parse_multiplier_distribution(
     raw: object,
     *,
@@ -2079,7 +2135,9 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         return _from_legacy_dict(data)
 
     _require_keys(
-        data, {"schema_version", "simulation", "model", "outputs", "uncertainty"}, context="config"
+        data,
+        {"schema_version", "simulation", "model", "outputs", "uncertainty", "observation"},
+        context="config",
     )
 
     schema_version = _infer_schema_version(data)
@@ -2124,6 +2182,10 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         if schema_version == 8:
             data = _migrate_v8_to_v9(data)
             schema_version = 9
+            continue
+        if schema_version == 9:
+            data = _migrate_v9_to_v10(data)
+            schema_version = 10
             continue
         raise ConfigError(f"Unsupported schema migration path from {schema_version}")
 
@@ -2895,6 +2957,24 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         ),
     )
 
+    obs_raw = data.get("observation", {})
+    if obs_raw is None:
+        obs_raw = {}
+    if not isinstance(obs_raw, dict):
+        raise ConfigError("observation: expected a mapping")
+    _require_keys(
+        obs_raw,
+        {"enabled", "kind", "apply_to", "detection_probability", "lognormal_cv"},
+        context="observation",
+    )
+    observation = ObservationErrorConfig(
+        enabled=bool(obs_raw.get("enabled", False)),
+        kind=str(obs_raw.get("kind", "binomial")),
+        apply_to=str(obs_raw.get("apply_to", "total")),
+        detection_probability=float(obs_raw.get("detection_probability", 1.0)),
+        lognormal_cv=float(obs_raw.get("lognormal_cv", 0.0)),
+    )
+
     cfg = PVAConfig(
         schema_version=CURRENT_SCHEMA_VERSION,
         simulation=sim,
@@ -2910,6 +2990,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         ),
         outputs=outputs,
         uncertainty=uncertainty,
+        observation=observation,
     )
     cfg.validate()
     return cfg

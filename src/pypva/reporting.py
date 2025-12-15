@@ -7,6 +7,7 @@ import pandas as pd
 
 from .metrics import (
     genetics_by_generation_from_result,
+    observed_vs_true_by_generation_from_result,
     occupancy_by_generation,
     patch_genetics_by_generation_from_result,
     patch_risk_by_generation_from_result,
@@ -94,6 +95,48 @@ class Reporter:
         ax.set_xlabel(self._time_step_xlabel())
         ax.set_ylabel("Fraction at/below threshold")
         ax.set_title(f"{event_name.capitalize()} risk over time")
+        fig.tight_layout()
+        fig.savefig(str(output_path))
+        plt.close(fig)
+
+    def plot_observed_vs_true_over_time(self, output_path: str | Path) -> None:
+        if self.result.observed_trajectories is None:
+            raise ValueError("Result has no observed_trajectories")
+
+        import matplotlib.pyplot as plt
+
+        df = observed_vs_true_by_generation_from_result(self.result)
+        fig, ax = plt.subplots(figsize=(8, 4))
+        if df.empty:
+            ax.text(0.5, 0.5, "No observation data available.", ha="center", va="center")
+            ax.axis("off")
+        else:
+            x = df["generation"]
+            if "q25_total" in df.columns and "q75_total" in df.columns:
+                ax.fill_between(
+                    x,
+                    df["q25_total"],
+                    df["q75_total"],
+                    alpha=0.15,
+                    label="True q25-q75",
+                )
+            if "q25_observed_total" in df.columns and "q75_observed_total" in df.columns:
+                ax.fill_between(
+                    x,
+                    df["q25_observed_total"],
+                    df["q75_observed_total"],
+                    alpha=0.15,
+                    label="Observed q25-q75",
+                )
+
+            ax.plot(x, df["mean_total"], linewidth=2, label="Mean true total")
+            ax.plot(x, df["mean_observed_total"], linewidth=2, label="Mean observed total")
+
+            ax.set_xlabel(self._time_step_xlabel())
+            ax.set_ylabel("Total population size")
+            ax.set_title("Observed vs true totals over time")
+            ax.legend()
+
         fig.tight_layout()
         fig.savefig(str(output_path))
         plt.close(fig)

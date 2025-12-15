@@ -10,9 +10,12 @@ import numpy as np
 from ..config import PVAConfig
 from ..metrics import (
     genetics_by_generation_from_result,
+    observed_by_generation_from_result,
+    observed_vs_true_by_generation_from_result,
     occupancy_by_generation,
     patch_colonization_events_from_result,
     patch_genetics_by_generation_from_result,
+    patch_observed_by_generation_from_result,
     patch_risk_by_generation_from_result,
     risk_by_generation_from_result,
 )
@@ -74,6 +77,21 @@ def write_run_outputs(
                 writer.writerow(
                     [replicate, int(row.generation), int(row.female), int(row.male), int(row.total)]
                 )
+
+    if result.observed_trajectories is not None:
+        obs_path = out_dir / "observed_trajectories.csv"
+        with obs_path.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["replicate", "generation", "observed_total"])
+            for replicate, df in enumerate(result.observed_trajectories):
+                for row in df.itertuples(index=False):
+                    writer.writerow(
+                        [
+                            replicate,
+                            int(row.generation),
+                            int(row.observed_total),
+                        ]
+                    )
 
     if result.genetics_trajectories is not None:
         g_path = out_dir / "genetics_trajectories.csv"
@@ -208,6 +226,22 @@ def write_run_outputs(
                         ]
                     )
 
+    if result.patch_observed_trajectories is not None:
+        patch_obs_path = out_dir / "patch_observed_trajectories.csv"
+        with patch_obs_path.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["replicate", "generation", "patch", "observed_total"])
+            for replicate, df in enumerate(result.patch_observed_trajectories):
+                for row in df.itertuples(index=False):
+                    writer.writerow(
+                        [
+                            replicate,
+                            int(row.generation),
+                            str(row.patch),
+                            int(row.observed_total),
+                        ]
+                    )
+
     if result.patch_genetics_trajectories is not None:
         patch_g_path = out_dir / "patch_genetics_trajectories.csv"
         with patch_g_path.open("w", encoding="utf-8", newline="") as f:
@@ -249,6 +283,36 @@ def write_run_outputs(
                     risk_row.append(value)
             writer.writerow(risk_row)
 
+    if result.observed_trajectories is not None:
+        obs_df = observed_by_generation_from_result(result)
+        obs_out = out_dir / "observed_by_generation.csv"
+        with obs_out.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(list(obs_df.columns))
+            for row in obs_df.itertuples(index=False):
+                out_row: list[object] = []
+                for value in row:
+                    if isinstance(value, (float, np.floating)):
+                        out_row.append(_fmt_float(float(value)))
+                    else:
+                        out_row.append(value)
+                writer.writerow(out_row)
+
+        joined_df = observed_vs_true_by_generation_from_result(result)
+        if not joined_df.empty:
+            joined_out = out_dir / "observed_vs_true_by_generation.csv"
+            with joined_out.open("w", encoding="utf-8", newline="") as f:
+                writer = csv.writer(f)
+                writer.writerow(list(joined_df.columns))
+                for row in joined_df.itertuples(index=False):
+                    out_row = []
+                    for value in row:
+                        if isinstance(value, (float, np.floating)):
+                            out_row.append(_fmt_float(float(value)))
+                        else:
+                            out_row.append(value)
+                    writer.writerow(out_row)
+
     if result.genetics_trajectories is not None:
         g_df = genetics_by_generation_from_result(result)
         g_out = out_dir / "genetics_by_generation.csv"
@@ -262,7 +326,7 @@ def write_run_outputs(
                         g_row.append(_fmt_float(float(value)))
                     else:
                         g_row.append(value)
-                writer.writerow(g_row)
+                    writer.writerow(g_row)
 
     if result.patch_trajectories is not None and patch_names is not None:
         patch_risk_df = patch_risk_by_generation_from_result(result, patch_names=patch_names)
@@ -293,6 +357,22 @@ def write_run_outputs(
                         else:
                             pg_row.append(value)
                     writer.writerow(pg_row)
+
+        if result.patch_observed_trajectories is not None:
+            po_df = patch_observed_by_generation_from_result(result, patch_names=patch_names)
+            if not po_df.empty:
+                po_out = out_dir / "patch_observed_by_generation.csv"
+                with po_out.open("w", encoding="utf-8", newline="") as f:
+                    writer = csv.writer(f)
+                    writer.writerow(list(po_df.columns))
+                    for row in po_df.itertuples(index=False):
+                        po_row: list[object] = []
+                        for value in row:
+                            if isinstance(value, (float, np.floating)):
+                                po_row.append(_fmt_float(float(value)))
+                            else:
+                                po_row.append(value)
+                        writer.writerow(po_row)
 
         occ_df = occupancy_by_generation(result.patch_trajectories, patch_names=patch_names)
         occ_path = out_dir / "occupancy_by_generation.csv"
@@ -325,6 +405,8 @@ def write_run_outputs(
         reporter.plot_trajectories(plots_dir / "trajectories.png")
         reporter.plot_extinction_hist(plots_dir / "extinction_hist.png")
         reporter.plot_risk_over_time(plots_dir / "risk_over_time.png")
+        if result.observed_trajectories is not None:
+            reporter.plot_observed_vs_true_over_time(plots_dir / "observed_vs_true.png")
         if result.genetics_trajectories is not None:
             reporter.plot_genetics_over_time(plots_dir / "genetics_over_time.png")
         if result.patch_trajectories is not None and patch_names is not None:
