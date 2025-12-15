@@ -10,6 +10,7 @@ from .metrics import (
     patch_risk_by_generation_from_result,
     risk_by_generation_from_result,
 )
+from .quasi_extinction import quasi_extinction_event_name, quasi_extinction_from_summary
 from .result import PVAResult
 
 
@@ -19,6 +20,16 @@ class Reporter:
 
     def summary_table(self) -> pd.DataFrame:
         return pd.DataFrame([self.result.summary])
+
+    def _time_step_unit(self) -> str:
+        unit = str(self.result.summary.get("time_step_unit", "years")).strip()
+        return unit or "time steps"
+
+    def _time_step_xlabel(self) -> str:
+        unit = self._time_step_unit()
+        if unit.lower() in {"year", "years"}:
+            return "Year"
+        return f"Time step ({unit})"
 
     def plot_trajectories(self, output_path: str | Path, *, show_mean: bool = True) -> None:
         import matplotlib.pyplot as plt
@@ -39,7 +50,7 @@ class Reporter:
             )
             ax.legend()
 
-        ax.set_xlabel("Generation")
+        ax.set_xlabel(self._time_step_xlabel())
         ax.set_ylabel("Total population size")
         ax.set_title("Population trajectories")
         fig.tight_layout()
@@ -50,12 +61,12 @@ class Reporter:
         import matplotlib.pyplot as plt
 
         times = [t for t in self.result.quasi_extinction_times if t < float("inf")]
-        q_threshold = int(self.result.summary.get("q_threshold", 0))
-        event_name = "extinction" if q_threshold == 0 else "quasi-extinction"
+        qx = quasi_extinction_from_summary(self.result.summary)
+        event_name = quasi_extinction_event_name(qx)
         fig, ax = plt.subplots(figsize=(6, 4))
         if times:
             ax.hist(times, bins=20, color="salmon", edgecolor="black")
-            ax.set_xlabel(f"Time to {event_name}")
+            ax.set_xlabel(f"Time to {event_name} ({self._time_step_unit()})")
             ax.set_ylabel("Frequency")
             ax.set_title(f"Distribution of time to {event_name}")
         else:
@@ -69,8 +80,8 @@ class Reporter:
         import matplotlib.pyplot as plt
 
         risk = risk_by_generation_from_result(self.result)
-        q_threshold = int(self.result.summary.get("q_threshold", 0))
-        event_name = "extinction" if q_threshold == 0 else "quasi-extinction"
+        qx = quasi_extinction_from_summary(self.result.summary)
+        event_name = quasi_extinction_event_name(qx)
 
         fig, ax = plt.subplots(figsize=(7, 4))
         ax.plot(
@@ -78,7 +89,7 @@ class Reporter:
             risk["fraction_at_or_below_threshold"],
             linewidth=2,
         )
-        ax.set_xlabel("Generation")
+        ax.set_xlabel(self._time_step_xlabel())
         ax.set_ylabel("Fraction at/below threshold")
         ax.set_title(f"{event_name.capitalize()} risk over time")
         fig.tight_layout()
@@ -107,7 +118,7 @@ class Reporter:
                 label=name,
             )
 
-        ax.set_xlabel("Generation")
+        ax.set_xlabel(self._time_step_xlabel())
         ax.set_ylabel("Fraction extinct (total == 0)")
         ax.set_title("Per-patch extinction risk over time")
         ax.legend()
@@ -135,7 +146,7 @@ class Reporter:
             occ["mean_occupied_patches"],
             linewidth=2,
         )
-        ax.set_xlabel("Generation")
+        ax.set_xlabel(self._time_step_xlabel())
         ax.set_ylabel("Mean occupied patches")
         ax.set_title("Metapopulation occupancy over time")
         ax.set_ylim(0, max(1, n_patches))
@@ -170,7 +181,7 @@ class Reporter:
                     label=name,
                 )
 
-            ax.set_xlabel("Generation")
+            ax.set_xlabel(self._time_step_xlabel())
             ax.set_ylabel("Carrying capacity (K)")
             ax.set_title("Patch carrying capacity over time (replicate 0)")
             ax.legend()

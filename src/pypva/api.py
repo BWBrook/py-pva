@@ -42,6 +42,7 @@ def run(config: PVAConfig, *, seed: int | None = None) -> PVAResult:
         quasi_extinction_times=sim.quasi_extinction_times,
         summary=sim.summary_dict(),
         metadata=metadata,
+        action_events=sim.action_events,
     )
 
 

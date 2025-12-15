@@ -312,7 +312,11 @@ def test_cli_compare_creates_comparison_report(tmp_path) -> None:
     # Make scenario B have a different threshold so the risk curves differ.
     loaded_b = load_config(cfg_b)
     loaded_b = dataclasses.replace(
-        loaded_b, simulation=dataclasses.replace(loaded_b.simulation, q_threshold=25)
+        loaded_b,
+        simulation=dataclasses.replace(
+            loaded_b.simulation,
+            quasi_extinction=dataclasses.replace(loaded_b.simulation.quasi_extinction, total=25),
+        ),
     )
     cfg_b.write_text(loaded_b.normalized_yaml(), encoding="utf-8")
 
@@ -632,7 +636,7 @@ def test_cli_sweep_creates_report(tmp_path) -> None:
             "--out",
             str(out_dir),
             "--param",
-            "simulation.q_threshold",
+            "simulation.quasi_extinction.total",
             "--values",
             "0:4",
             "--no-plots",
@@ -668,7 +672,7 @@ def test_cli_sweep_plot_created_for_numeric_values(tmp_path) -> None:
             "--out",
             str(out_dir),
             "--param",
-            "simulation.q_threshold",
+            "simulation.quasi_extinction.total",
             "--values",
             "0",
             "1",
@@ -701,7 +705,7 @@ def test_cli_sweep_reproducible_outputs(tmp_path) -> None:
             "--out",
             str(out_a),
             "--param",
-            "simulation.q_threshold",
+            "simulation.quasi_extinction.total",
             "--values",
             "0:4",
             "--no-plots",
@@ -714,7 +718,7 @@ def test_cli_sweep_reproducible_outputs(tmp_path) -> None:
             "--out",
             str(out_b),
             "--param",
-            "simulation.q_threshold",
+            "simulation.quasi_extinction.total",
             "--values",
             "0:4",
             "--no-plots",

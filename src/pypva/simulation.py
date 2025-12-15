@@ -6,7 +6,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .config import PVAConfig
+from .config import PVAConfig, QuasiExtinctionConfig
 from .model.catastrophe import Catastrophe
 from .model.population import Population
 from .model.sampling import deterministic_multinomial
@@ -19,11 +19,15 @@ class SimulationResult:
     patch_trajectories: list[pd.DataFrame] | None
     patch_names: list[str] | None
     quasi_extinction_times: list[float]
-    q_threshold: int
+    quasi_extinction: QuasiExtinctionConfig
     replicate_seeds: list[int]
     demo_noise_enabled: bool
     env_noise_enabled: bool
     parameter_uncertainty: dict[str, Any]
+    time_step_unit: str
+    time_step_length: float | None
+    action_events: list[dict[str, Any]]
+    configured_action_ids: list[str]
 
     def summary_dict(self) -> dict[str, Any]:
         n_replicates = len(self.quasi_extinction_times)
@@ -38,12 +42,33 @@ class SimulationResult:
             "quasi_extinction_probability": quasi_extinction_probability,
             "mean_time_to_quasi_extinction": mean_time,
             "median_time_to_quasi_extinction": median_time,
-            "q_threshold": self.q_threshold,
+            "quasi_extinction": {
+                "criterion": self.quasi_extinction.criterion,
+                "total": self.quasi_extinction.total,
+                "female": self.quasi_extinction.female,
+                "male": self.quasi_extinction.male,
+            },
+            "is_literal_extinction": bool(self.quasi_extinction.is_literal_extinction()),
             "demo_noise_enabled": bool(self.demo_noise_enabled),
             "env_noise_enabled": bool(self.env_noise_enabled),
             "metapopulation_enabled": bool(self.patch_trajectories is not None),
             "parameter_uncertainty": self.parameter_uncertainty,
             "parameter_uncertainty_enabled": bool(self.parameter_uncertainty.get("enabled", False)),
+            "time_step_unit": str(self.time_step_unit),
+            "time_step_length": self.time_step_length,
+        }
+
+        # Management action summary (event log is exported separately).
+        counts: dict[str, int] = {}
+        for ev in self.action_events:
+            action_id = str(ev.get("action_id", ""))
+            if action_id == "":
+                continue
+            counts[action_id] = counts.get(action_id, 0) + 1
+        payload["management_actions"] = {
+            "configured_action_ids": list(self.configured_action_ids),
+            "applied_event_count": len(self.action_events),
+            "applied_event_count_by_action_id": dict(sorted(counts.items())),
         }
 
         if self.patch_trajectories is not None and self.patch_names is not None:
@@ -201,13 +226,18 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
     trajectories: list[pd.DataFrame] = []
     patch_trajectories: list[pd.DataFrame] | None = [] if model.metapopulation is not None else None
     quasi_extinction_times: list[float] = []
+    action_events: list[dict[str, Any]] = []
 
     surv_mult_samples: list[float] = []
     fert_mult_samples: list[float] = []
     cap_mult_samples: list[float] = []
     cap_values: list[int] = []
 
-    for seed in replicate_seeds:
+    configured_action_ids = [a.id for a in model.actions]
+
+    from .actions import ActionRunner
+
+    for replicate, seed in enumerate(replicate_seeds):
         seed_seq_rep = np.random.SeedSequence(seed)
         param_ss, process_ss = seed_seq_rep.spawn(2)
         param_rng = np.random.default_rng(param_ss)
@@ -252,6 +282,17 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                 male_birth_prop=float(model.population.male_birth_prop),
             )
 
+            runner = ActionRunner(actions=list(model.actions))
+            action_events.extend(
+                runner.apply_single(
+                    pop,
+                    replicate=replicate,
+                    time_step=0,
+                    rng=rng,
+                    demo_noise=cfg.simulation.demo_noise,
+                )
+            )
+
             records: list[dict[str, int]] = []
             records.append(
                 {
@@ -262,9 +303,20 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                 }
             )
 
-            extinct_at: float = 0.0 if pop.is_quasi_extinct(cfg.simulation.q_threshold) else np.inf
+            extinct_at: float = (
+                0.0 if pop.is_quasi_extinct(cfg.simulation.quasi_extinction) else np.inf
+            )
             if extinct_at == np.inf:
                 for gen in range(1, cfg.simulation.time_steps + 1):
+                    action_events.extend(
+                        runner.apply_single(
+                            pop,
+                            replicate=replicate,
+                            time_step=gen,
+                            rng=rng,
+                            demo_noise=cfg.simulation.demo_noise,
+                        )
+                    )
                     pop.advance_generation(
                         rep_vital_rates,
                         rng=rng,
@@ -281,7 +333,7 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                             "total": int(total_size),
                         }
                     )
-                    if pop.is_quasi_extinct(cfg.simulation.q_threshold):
+                    if pop.is_quasi_extinct(cfg.simulation.quasi_extinction):
                         extinct_at = float(gen)
                         break
 
@@ -296,6 +348,8 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
         # Metapopulation branch.
         meta = model.metapopulation
         patches = meta.patches
+        patch_index = {p.name: idx for idx, p in enumerate(patches)}
+        runner = ActionRunner(actions=list(model.actions), patch_index=patch_index)
 
         pops: list[Population] = []
         for p in patches:
@@ -332,6 +386,17 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                 pops[idx].female[:] = 0
                 pops[idx].male[:] = 0
 
+        action_events.extend(
+            runner.apply_metapop(
+                pops,
+                enabled=enabled_state,
+                replicate=replicate,
+                time_step=0,
+                rng=rng,
+                demo_noise=cfg.simulation.demo_noise,
+            )
+        )
+
         # Precompute dispersal parameters.
         emigration = np.asarray(meta.dispersal.emigration_rate_by_class, dtype=float)
         dest = np.asarray(meta.dispersal.destination_matrix, dtype=float)
@@ -361,7 +426,6 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
         )
 
         # Precompute regional catastrophe patch indices (shared event draws).
-        patch_index = {p.name: idx for idx, p in enumerate(patches)}
         regional_events: list[tuple[float, list[int], Catastrophe]] = []
         for rc in meta.regional_catastrophes:
             idxs = [int(patch_index[name]) for name in rc.patches]
@@ -379,7 +443,9 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
         env_sd_fert = float(rep_vital_rates.env_sd_fertility)
         classes = int(rep_vital_rates.classes)
 
-        extinct_at = 0.0 if total <= cfg.simulation.q_threshold else np.inf
+        extinct_at = (
+            0.0 if cfg.simulation.quasi_extinction.is_met(female=total_f, male=total_m) else np.inf
+        )
         if extinct_at == np.inf:
             for gen in range(1, cfg.simulation.time_steps + 1):
                 # Apply habitat updates for this generation (before demography).
@@ -395,6 +461,17 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                     if not enabled_state[idx]:
                         pops[idx].female[:] = 0
                         pops[idx].male[:] = 0
+
+                action_events.extend(
+                    runner.apply_metapop(
+                        pops,
+                        enabled=enabled_state,
+                        replicate=replicate,
+                        time_step=gen,
+                        rng=rng,
+                        demo_noise=cfg.simulation.demo_noise,
+                    )
+                )
 
                 # Environmental variation (metapop only): draw correlated per-patch multipliers.
                 if cfg.simulation.env_noise and (env_sd_surv > 0.0 or env_sd_fert > 0.0):
@@ -497,17 +574,25 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
                     }
                 )
 
-                if total <= cfg.simulation.q_threshold:
+                if cfg.simulation.quasi_extinction.is_met(female=total_f, male=total_m):
                     extinct_at = float(gen)
                     break
 
         if extinct_at < np.inf and extinct_at < cfg.simulation.time_steps:
             for gen2 in range(int(extinct_at) + 1, cfg.simulation.time_steps + 1):
-                for pop in pops:
-                    pop.female[:] = 0
-                    pop.male[:] = 0
-                total_f = 0
-                total_m = 0
+                # Continue applying habitat updates for reporting, but keep population extinct.
+                for idx in range(len(patches)):
+                    upd = habitat_updates[idx].get(gen2)
+                    if upd is not None:
+                        if upd.enabled is not None:
+                            enabled_state[idx] = bool(upd.enabled)
+                        if upd.carrying_capacity is not None:
+                            pops[idx].carrying_capacity = apply_capacity_multiplier(
+                                upd.carrying_capacity, rep_cap_mult
+                            )
+                    pops[idx].female[:] = 0
+                    pops[idx].male[:] = 0
+
                 for _idx, p in enumerate(patches):
                     cap = pops[_idx].carrying_capacity
                     meta_patch_records.append(
@@ -585,9 +670,13 @@ def run_simulation(config: PVAConfig) -> SimulationResult:
         patch_trajectories=patch_trajectories,
         patch_names=patch_names,
         quasi_extinction_times=quasi_extinction_times,
-        q_threshold=cfg.simulation.q_threshold,
+        quasi_extinction=cfg.simulation.quasi_extinction,
         replicate_seeds=replicate_seeds,
         demo_noise_enabled=bool(cfg.simulation.demo_noise),
         env_noise_enabled=bool(cfg.simulation.env_noise),
         parameter_uncertainty=uncertainty_summary,
+        time_step_unit=str(cfg.simulation.time_step_unit),
+        time_step_length=cfg.simulation.time_step_length,
+        action_events=action_events,
+        configured_action_ids=configured_action_ids,
     )

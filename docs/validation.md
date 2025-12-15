@@ -19,19 +19,32 @@ The goal is *scientific credibility through transparency*: py-pva should be easy
 
 Within one generation step, the engine applies:
 
-1. **Survival/aging** (individuals shift forward one age class, with a plus-group at the end)
-2. **Reproduction** (births from females at/above `reproduction_age`)
-3. **Catastrophe** (optional, after reproduction)
-4. **Carrying capacity** enforcement (optional, strict `total <= K`)
+1. **Management actions** (optional; harvest/supplementation/translocation) at the start of the time step
+2. **Survival/aging** (individuals shift forward one age class, with a plus-group at the end)
+3. **Reproduction** (births from females at/above `reproduction_age`)
+4. **Catastrophe** (optional, after reproduction)
+5. **Carrying capacity** enforcement (optional, strict `total <= K`)
 
 This ordering is important when comparing py-pva outputs to “Leslie matrix” or other projection models. In particular,
 reproduction is applied using the **post-survival** age structure (a post-breeding style census).
 
+For metapopulation runs, additional ordering applies:
+
+- habitat updates (enabled/K schedules) occur at the start of the time step (before actions)
+- dispersal occurs after demography/catastrophes
+- carrying capacity enforcement occurs after dispersal as a final safeguard
+
 ### Quasi-extinction definition
 
-py-pva treats a replicate as quasi-extinct when:
+py-pva treats a replicate as quasi-extinct when the configured quasi-extinction criterion is met:
 
-> `female + male <= q_threshold`
+`simulation.quasi_extinction` supports thresholds on:
+
+- `total` (female + male),
+- `female`, and/or
+- `male`,
+
+combined by `criterion: any|all` (default: `any`).
 
 Notes:
 
@@ -73,7 +86,7 @@ Why this matters:
 The test suite includes checks for common edge cases:
 
 - `time_steps = 0` produces a valid run with only generation 0 recorded.
-- initial population already at/below `q_threshold` is treated as quasi-extinct at generation 0.
+- initial population already meeting the quasi-extinction criterion is treated as quasi-extinct at generation 0.
 - catastrophe `probability = 1` and `mortality_rate = 1` drives population to zero at generation 1.
 - initial population above `K` is strictly bounded after the first update (`total <= K`).
 

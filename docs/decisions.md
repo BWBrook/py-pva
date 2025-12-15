@@ -410,3 +410,37 @@ workbench features).
 
 - Unify both under a common “state vector + transition operator” internal representation.
 - Do not start an individual-based engine until the matrix-based family is rock-solid and validated.
+
+## 2025-12-15 — Schema v7: quasi-extinction definition + time-step labels + management actions
+
+**Decision:** Bump the config schema to **v7** to implement the PI policy alignment items in code:
+
+- `simulation.quasi_extinction` (structured thresholds + `criterion: any|all`)
+- `simulation.time_step_unit` / `simulation.time_step_length` (labelling metadata)
+- `model.actions` (management actions / interventions)
+
+Legacy `simulation.q_threshold` is migrated into `simulation.quasi_extinction.total` (no silent semantic drift).
+
+**Rationale:** The prior single-threshold field (`q_threshold`) could not represent sex-specific viability thresholds or
+criterion semantics cleanly. Actions require a first-class, ordered intervention framework, and the run outputs must be
+self-describing for audit/reproducibility.
+
+## 2025-12-15 — Management actions semantics and intervention logging
+
+**Decision:** Represent interventions as an ordered list `model.actions` and apply them:
+
+- at the **start** of each time step (before demography),
+- after habitat updates in metapopulation runs, and
+- in config order (later actions observe earlier action effects within the same time step).
+
+Applied interventions are logged as a standardized CSV:
+
+- `interventions_applied.csv` (written when `model.actions` is non-empty; may be empty if no actions triggered)
+
+Translocation policy:
+
+- `strict: true` raises an error if a move exceeds donor availability
+- `strict: false` caps moved counts to availability (deterministic in deterministic mode)
+
+**Rationale:** This is the minimum viable Vortex-class workflow: interventions must be reproducible, auditable, and easy
+to interpret offline without reading code or reconstructing action timing by hand.

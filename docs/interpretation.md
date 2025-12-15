@@ -5,14 +5,21 @@ and how to interpret them responsibly.
 
 ## Important terminology: quasi-extinction vs extinction
 
-py-pva stops a replicate early when:
+py-pva defines (quasi-)extinction using the configured **quasi-extinction criterion**:
 
-> `female + male <= q_threshold`
+`simulation.quasi_extinction` can specify thresholds on:
 
-This is a **quasi-extinction threshold**, not necessarily biological extinction.
+- `total` (female + male)
+- `female`
+- `male`
 
-- If `q_threshold > 0`, the model is reporting **quasi-extinction** events.
-- If `q_threshold == 0`, quasi-extinction is equivalent to **extinction** (no individuals remain).
+and combines them using `criterion: any|all` (default: `any`).
+
+This is a **quasi-extinction definition**, not necessarily biological extinction:
+
+- If the quasi-extinction definition is `{total: 0, female: null, male: null}`, the event is literal **extinction**
+  (no individuals remain).
+- Otherwise, the model is reporting **quasi-extinction** events (a practical viability threshold).
 
 ## What the summary metrics mean (`summary.json`)
 
@@ -42,20 +49,22 @@ Interpretation tip:
 - A high probability with a long median time can still be serious if your management horizon is short.
 - A low probability can still be concerning if quasi-extinction happens very quickly in the few runs that fail.
 
-## Choosing a sensible `q_threshold`
+## Choosing a sensible quasi-extinction threshold
 
-`q_threshold` should represent the population level below which the population is effectively non-viable
+The quasi-extinction thresholds should represent the population level below which the population is effectively
+non-viable
 given your study system and decision context.
 
 Common choices:
 
-- `q_threshold = 0`: literal extinction (most conservative definition; may understate risk when Allee effects exist).
+- `{total: 0}`: literal extinction (most conservative definition; may understate risk when Allee effects exist).
 - A small positive value (e.g., 10–50): a practical viability threshold (often more decision-relevant).
+- Sex-specific thresholds (e.g., `{female: 10}`) when reproductive viability is the key constraint.
 
 Practical approach:
 
-1. Pick a threshold that matches your species/system (e.g., minimum viable females, or total population).
-2. Run sensitivity checks by varying `q_threshold` (e.g., 0, 10, 20, 50) and see how conclusions change.
+1. Pick thresholds that match your species/system (e.g., minimum viable females, or total population).
+2. Run sensitivity checks by varying the thresholds (e.g., total 0, 10, 20, 50) and see how conclusions change.
 
 ## Trajectories (`trajectories.csv`)
 
@@ -71,6 +80,31 @@ Notes:
   Class-by-class exports are not yet part of the standardized artefact set.
 - After a replicate reaches quasi-extinction, the remaining time steps are padded with zeros in exports.
 - If you set a carrying capacity `K`, totals are strictly bounded: `total <= K`.
+- Plots label the x-axis using `simulation.time_step_unit` (default: years).
+
+## Management actions log (`interventions_applied.csv`)
+
+If you configure management actions (`model.actions`), the output directory includes:
+
+- `interventions_applied.csv`
+
+This file is a tidy table of **what interventions actually happened**, per replicate and time step.
+
+Columns:
+
+- `replicate`: replicate index (0-based)
+- `time_step`: time step index at which the event was applied
+- `action_id`: the configured action identifier
+- `kind`: `harvest`, `supplementation`, or `translocation`
+- `patch`: target patch name for patch-scoped events (metapop), else blank
+- `from_patch`, `to_patch`: for translocation events (blank when not applicable)
+- `female_by_class`, `male_by_class`: JSON arrays giving counts removed/added/moved by class
+- `note`: whether the event was scheduled or triggered (and trigger details, when applicable)
+
+Interpretation tips:
+
+- One configured action can produce multiple rows (e.g., a harvest targeting multiple patches).
+- For translocation, `from_patch` being blank means an **external source** (reintroduction).
 
 ## Metapopulation outputs (multi-patch runs)
 
@@ -145,7 +179,8 @@ This supports “recolonization” dynamics emerging from dispersal without requ
 
 It includes:
 
-- `fraction_at_or_below_threshold`: fraction of replicates with `total <= q_threshold` at that generation
+- `fraction_at_or_below_threshold`: fraction of replicates meeting the configured quasi-extinction criterion at that time
+  step
 - summary statistics of `total` across replicates:
   - `mean_total`, `median_total`
   - selected quantiles (`q05_total`, `q25_total`, `q75_total`, `q95_total`)
@@ -168,7 +203,7 @@ py-pva supports two distinct sources of variability:
 
 These are not interchangeable and should be interpreted differently in decision contexts.
 
-### How to configure parameter uncertainty (schema v6)
+### How to configure parameter uncertainty (schema v7+)
 
 Parameter uncertainty is expressed as **positive multipliers around 1.0** that are sampled once per replicate:
 
@@ -209,7 +244,8 @@ Interpretation tip:
 If plotting is enabled, you will also see:
 
 - `plots/trajectories.png`: replicate trajectories in grey, mean trajectory in blue.
-- `plots/extinction_hist.png`: a histogram of **time to quasi-extinction** (or extinction when `q_threshold==0`).
+- `plots/extinction_hist.png`: a histogram of **time to quasi-extinction** (or extinction when the threshold definition
+  is literal extinction).
 - `plots/risk_over_time.png`: the fraction of replicates at/below the threshold by generation.
 
 For metapopulation runs, additional plots are produced:

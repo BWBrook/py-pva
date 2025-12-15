@@ -13,6 +13,10 @@ breaking changes as the API stabilizes).
   - per-point outputs under `points/`
   - `sweep_summary.csv` + `.json`
   - a plot of quasi-extinction probability vs swept parameter (numeric sweeps)
+- Management actions framework (`model.actions`) with standardized intervention logging:
+  - scheduled and trigger-based actions
+  - action types: harvest, supplementation, translocation/reintroduction
+  - `interventions_applied.csv` (event log)
 - New CLI command `pva migrate` to rewrite legacy/current configs into the current schema (adds `schema_version`).
 - Optional parameter uncertainty (`uncertainty.*`) sampled once per replicate, distinct from environmental noise.
 - `pva compare` fair-comparison default (common random numbers) with deterministic seed derivation and `--independent-seeds`.
@@ -22,6 +26,12 @@ breaking changes as the API stabilizes).
 
 - Config schema now includes an `uncertainty` section (defaults to disabled).
 - Config schema now supports top-level `schema_version` for explicit, auditable migrations.
+- Config schema v7 introduces:
+  - `simulation.quasi_extinction` (structured thresholds + criterion)
+  - `simulation.time_step_unit` / `simulation.time_step_length` (labelling metadata)
+  - `model.actions` (management actions)
+- `risk_by_generation.csv` is now computed against the configured quasi-extinction definition and includes
+  `quasi_extinction_*` columns for auditability.
 
 ## 0.2.0 — 2025-12-14 (internal milestone)
 

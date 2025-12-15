@@ -4,13 +4,21 @@
 #
 # Transition matrices are unconditional survival+transition probabilities:
 #   T[i][j] = P(stage j survives and ends in stage i).
+schema_version: 7
+
 simulation:
   time_steps: 60
   replicates: 50
-  q_threshold: 20
+  quasi_extinction:
+    criterion: any
+    total: 20
+    female: null
+    male: null
   demo_noise: true
   env_noise: true
   seed: 12345
+  time_step_unit: years
+  time_step_length: 1.0
 
 model:
   structure:
@@ -36,6 +44,8 @@ model:
     density_dependence: posthoc_cap
     reproduction_stages: [1]
     male_birth_prop: 0.5
+
+  actions: []
 
   catastrophe:
     probability: 0.0

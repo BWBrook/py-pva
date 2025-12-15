@@ -5,6 +5,8 @@ from collections.abc import Sequence
 import numpy as np
 import pandas as pd
 
+from .config import QuasiExtinctionConfig
+from .quasi_extinction import quasi_extinction_from_summary
 from .result import PVAResult
 
 
@@ -17,15 +19,14 @@ def risk_by_generation_from_result(
 
     Returns a tidy DataFrame with one row per generation:
 
-    - fraction of replicates at/under `q_threshold`
+    - fraction of replicates meeting the configured quasi-extinction criterion
     - mean/median totals
     - selected quantiles of total population size
     """
-
-    q_threshold = int(result.summary.get("q_threshold", 0))
+    qx = quasi_extinction_from_summary(result.summary)
     return risk_by_generation(
         result.trajectories,
-        q_threshold=q_threshold,
+        quasi_extinction=qx,
         quantiles=quantiles,
     )
 
@@ -33,7 +34,7 @@ def risk_by_generation_from_result(
 def risk_by_generation(
     trajectories: list[pd.DataFrame],
     *,
-    q_threshold: int,
+    quasi_extinction: QuasiExtinctionConfig,
     quantiles: Sequence[float] = (0.05, 0.25, 0.75, 0.95),
 ) -> pd.DataFrame:
     if not trajectories:
@@ -41,7 +42,10 @@ def risk_by_generation(
             columns=[
                 "generation",
                 "replicates",
-                "q_threshold",
+                "quasi_extinction_criterion",
+                "quasi_extinction_total_threshold",
+                "quasi_extinction_female_threshold",
+                "quasi_extinction_male_threshold",
                 "fraction_at_or_below_threshold",
                 "mean_total",
                 "median_total",
@@ -50,16 +54,37 @@ def risk_by_generation(
 
     generations = trajectories[0]["generation"].to_numpy(dtype=int)
     totals = []
+    females = []
+    males = []
     for df in trajectories:
         gen = df["generation"].to_numpy(dtype=int)
         if gen.shape != generations.shape or not np.array_equal(gen, generations):
             raise ValueError("All trajectories must share the same generation grid.")
         totals.append(df["total"].to_numpy(dtype=float))
+        females.append(df["female"].to_numpy(dtype=float))
+        males.append(df["male"].to_numpy(dtype=float))
 
     totals_arr = np.vstack(totals)
+    females_arr = np.vstack(females)
+    males_arr = np.vstack(males)
     n_reps = int(totals_arr.shape[0])
 
-    frac = (totals_arr <= float(q_threshold)).mean(axis=0)
+    conds: list[np.ndarray] = []
+    if quasi_extinction.total is not None:
+        conds.append(totals_arr <= float(int(quasi_extinction.total)))
+    if quasi_extinction.female is not None:
+        conds.append(females_arr <= float(int(quasi_extinction.female)))
+    if quasi_extinction.male is not None:
+        conds.append(males_arr <= float(int(quasi_extinction.male)))
+
+    if not conds:
+        below = np.zeros_like(totals_arr, dtype=bool)
+    elif quasi_extinction.criterion == "all":
+        below = np.logical_and.reduce(conds)
+    else:
+        below = np.logical_or.reduce(conds)
+
+    frac = below.mean(axis=0)
     mean_total = totals_arr.mean(axis=0)
 
     # Always compute median as the 0.5 quantile and include the requested quantiles.
@@ -71,7 +96,10 @@ def risk_by_generation(
         {
             "generation": generations,
             "replicates": n_reps,
-            "q_threshold": int(q_threshold),
+            "quasi_extinction_criterion": str(quasi_extinction.criterion),
+            "quasi_extinction_total_threshold": quasi_extinction.total,
+            "quasi_extinction_female_threshold": quasi_extinction.female,
+            "quasi_extinction_male_threshold": quasi_extinction.male,
             "fraction_at_or_below_threshold": frac,
             "mean_total": mean_total,
             "median_total": median_total,

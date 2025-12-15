@@ -18,7 +18,7 @@ class ConfigError(ValueError):
     """Raised when a configuration file is invalid."""
 
 
-CURRENT_SCHEMA_VERSION = 6
+CURRENT_SCHEMA_VERSION = 7
 
 
 def _require(condition: bool, message: str) -> None:
@@ -449,12 +449,290 @@ class MetapopulationConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class ActionTriggerConfig:
+    """Trigger condition for an action.
+
+    Triggers are evaluated at the **start** of a time step, before demography.
+    """
+
+    metric: str
+    op: str
+    value: float
+    patch: str | None = None
+
+    def validate(self, *, available_patches: set[str] | None) -> None:
+        allowed_metrics = {"total", "female", "male", "occupied_patches", "enabled_patches"}
+        _require(
+            self.metric in allowed_metrics,
+            f"action trigger: metric must be one of {sorted(allowed_metrics)}",
+        )
+        allowed_ops = {"<", "<=", ">", ">=", "==", "!="}
+        _require(self.op in allowed_ops, f"action trigger: op must be one of {sorted(allowed_ops)}")
+        _require(np.isfinite(float(self.value)), "action trigger: value must be finite")
+        if self.patch is not None:
+            _require(
+                self.metric in {"total", "female", "male"},
+                "action trigger: patch is only valid for metric total/female/male",
+            )
+            _require(
+                available_patches is not None,
+                "action trigger: patch is only valid for metapopulation configs",
+            )
+            assert available_patches is not None
+            _require(
+                self.patch in available_patches,
+                "action trigger: patch must be a known patch name",
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class HarvestActionConfig:
+    """Harvest action specification."""
+
+    kind: str
+    id: str
+    at_time_step: int | None = None
+    trigger: ActionTriggerConfig | None = None
+    max_applications: int = 1
+
+    # Scope.
+    patches: list[str] | None = None
+    sex: str = "both"
+    classes: list[int] | None = None
+
+    # Amount.
+    mode: str = "proportional"
+    quota: int | None = None
+    proportion: float | None = None
+
+    def validate(self, *, classes: int, available_patches: set[str] | None) -> None:
+        _require(str(self.id).strip() != "", "actions: id must be non-empty")
+        _require(self.max_applications >= 1, "actions: max_applications must be >= 1")
+        _require(
+            (self.at_time_step is None) ^ (self.trigger is None),
+            "actions: must specify exactly one of at_time_step or trigger",
+        )
+        if self.at_time_step is not None:
+            _require(self.at_time_step >= 0, "actions: at_time_step must be >= 0")
+        if self.trigger is not None:
+            self.trigger.validate(available_patches=available_patches)
+
+        _require(self.sex in {"female", "male", "both"}, "harvest: sex must be female|male|both")
+        if self.classes is not None:
+            _require(len(self.classes) > 0, "harvest: classes must be non-empty if provided")
+            for i in self.classes:
+                _require(0 <= int(i) < classes, "harvest: class indices out of range")
+        if self.patches is not None:
+            _require(
+                available_patches is not None, "harvest: patches is only valid for metapopulation"
+            )
+            assert available_patches is not None
+            for p in self.patches:
+                _require(p in available_patches, "harvest: unknown patch name")
+
+        _require(self.mode in {"quota", "proportional"}, "harvest: mode must be quota|proportional")
+        if self.mode == "quota":
+            _require(self.quota is not None, "harvest: quota mode requires quota")
+            assert self.quota is not None
+            _require(self.quota >= 0, "harvest: quota must be >= 0")
+            _require(self.proportion is None, "harvest: quota mode must not set proportion")
+        else:
+            _require(self.proportion is not None, "harvest: proportional mode requires proportion")
+            assert self.proportion is not None
+            _require(0.0 <= self.proportion <= 1.0, "harvest: proportion must be in [0,1]")
+            _require(self.quota is None, "harvest: proportional mode must not set quota")
+
+
+@dataclass(frozen=True, slots=True)
+class SupplementationActionConfig:
+    """Add (stock/release) cohorts into one or more populations."""
+
+    kind: str
+    id: str
+    at_time_step: int | None = None
+    trigger: ActionTriggerConfig | None = None
+    max_applications: int = 1
+
+    patches: list[str] | None = None
+    female_by_class: list[int] | None = None
+    male_by_class: list[int] | None = None
+
+    def validate(self, *, classes: int, available_patches: set[str] | None) -> None:
+        _require(str(self.id).strip() != "", "actions: id must be non-empty")
+        _require(self.max_applications >= 1, "actions: max_applications must be >= 1")
+        _require(
+            (self.at_time_step is None) ^ (self.trigger is None),
+            "actions: must specify exactly one of at_time_step or trigger",
+        )
+        if self.at_time_step is not None:
+            _require(self.at_time_step >= 0, "actions: at_time_step must be >= 0")
+        if self.trigger is not None:
+            self.trigger.validate(available_patches=available_patches)
+
+        if self.patches is not None:
+            _require(
+                available_patches is not None,
+                "supplementation: patches is only valid for metapopulation",
+            )
+            assert available_patches is not None
+            for p in self.patches:
+                _require(p in available_patches, "supplementation: unknown patch name")
+
+        _require(
+            self.female_by_class is not None or self.male_by_class is not None,
+            "supplementation: must set female_by_class and/or male_by_class",
+        )
+        if self.female_by_class is not None:
+            _require(
+                len(self.female_by_class) == classes,
+                "supplementation: female_by_class length mismatch",
+            )
+            _require(
+                all(int(x) >= 0 for x in self.female_by_class),
+                "supplementation: female_by_class values must be >= 0",
+            )
+        if self.male_by_class is not None:
+            _require(
+                len(self.male_by_class) == classes,
+                "supplementation: male_by_class length mismatch",
+            )
+            _require(
+                all(int(x) >= 0 for x in self.male_by_class),
+                "supplementation: male_by_class values must be >= 0",
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class TranslocationMoveConfig:
+    from_patch: str | None
+    to_patch: str
+    female_by_class: list[int] | None = None
+    male_by_class: list[int] | None = None
+    strict: bool = False
+
+    def validate(self, *, classes: int, available_patches: set[str] | None) -> None:
+        _require(str(self.to_patch).strip() != "", "translocation: to_patch must be non-empty")
+        _require(
+            available_patches is not None,
+            "translocation: moves are only valid for metapopulation configs",
+        )
+        assert available_patches is not None
+        _require(self.to_patch in available_patches, "translocation: unknown to_patch name")
+        if self.from_patch is not None:
+            _require(self.from_patch in available_patches, "translocation: unknown from_patch name")
+            _require(self.from_patch != self.to_patch, "translocation: from_patch must differ")
+
+        _require(
+            self.female_by_class is not None or self.male_by_class is not None,
+            "translocation: must set female_by_class and/or male_by_class",
+        )
+        if self.female_by_class is not None:
+            _require(len(self.female_by_class) == classes, "translocation: female length mismatch")
+            _require(
+                all(int(x) >= 0 for x in self.female_by_class),
+                "translocation: female_by_class values must be >= 0",
+            )
+        if self.male_by_class is not None:
+            _require(len(self.male_by_class) == classes, "translocation: male length mismatch")
+            _require(
+                all(int(x) >= 0 for x in self.male_by_class),
+                "translocation: male_by_class values must be >= 0",
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class TranslocationActionConfig:
+    """Move cohorts among patches; `from_patch: null` represents an external source."""
+
+    kind: str
+    id: str
+    at_time_step: int | None = None
+    trigger: ActionTriggerConfig | None = None
+    max_applications: int = 1
+
+    moves: list[TranslocationMoveConfig] = dataclasses.field(default_factory=list)
+
+    def validate(self, *, classes: int, available_patches: set[str] | None) -> None:
+        _require(str(self.id).strip() != "", "actions: id must be non-empty")
+        _require(self.max_applications >= 1, "actions: max_applications must be >= 1")
+        _require(
+            (self.at_time_step is None) ^ (self.trigger is None),
+            "actions: must specify exactly one of at_time_step or trigger",
+        )
+        if self.at_time_step is not None:
+            _require(self.at_time_step >= 0, "actions: at_time_step must be >= 0")
+        if self.trigger is not None:
+            self.trigger.validate(available_patches=available_patches)
+
+        _require(len(self.moves) > 0, "translocation: must define at least one move")
+        for m in self.moves:
+            m.validate(classes=classes, available_patches=available_patches)
+
+
+ActionConfig = HarvestActionConfig | SupplementationActionConfig | TranslocationActionConfig
+
+
+@dataclass(frozen=True, slots=True)
+class QuasiExtinctionConfig:
+    """Quasi-extinction threshold definition.
+
+    Thresholds are evaluated as:
+
+    - `total <= total` when `total` is set
+    - `female <= female` when `female` is set
+    - `male <= male` when `male` is set
+
+    The `criterion` then combines these conditions:
+
+    - `any` (default): any specified threshold breach triggers quasi-extinction
+    - `all`: all specified thresholds must be breached
+    """
+
+    criterion: str = "any"
+    total: int | None = 50
+    female: int | None = None
+    male: int | None = None
+
+    def validate(self) -> None:
+        _require(self.criterion in {"any", "all"}, "quasi_extinction.criterion must be any|all")
+        _require(
+            self.total is not None or self.female is not None or self.male is not None,
+            "quasi_extinction: must specify at least one threshold",
+        )
+        for name, v in [("total", self.total), ("female", self.female), ("male", self.male)]:
+            if v is not None:
+                _require(int(v) >= 0, f"quasi_extinction.{name} must be >= 0")
+
+    def is_met(self, *, female: int, male: int) -> bool:
+        f = int(female)
+        m = int(male)
+        total = int(f + m)
+        conds: list[bool] = []
+        if self.total is not None:
+            conds.append(total <= int(self.total))
+        if self.female is not None:
+            conds.append(f <= int(self.female))
+        if self.male is not None:
+            conds.append(m <= int(self.male))
+
+        if not conds:
+            return False
+        if self.criterion == "all":
+            return all(conds)
+        return any(conds)
+
+    def is_literal_extinction(self) -> bool:
+        return self.total == 0 and self.female is None and self.male is None
+
+
+@dataclass(frozen=True, slots=True)
 class ModelConfig:
     vital_rates: AgeVitalRatesConfig | StageVitalRatesConfig
     population: PopulationConfig | None = None
     metapopulation: MetapopulationConfig | None = None
     structure: StructureConfig = dataclasses.field(default_factory=StructureConfig)
     catastrophe: CatastropheConfig = dataclasses.field(default_factory=CatastropheConfig)
+    actions: list[ActionConfig] = dataclasses.field(default_factory=list)
 
     def validate(self) -> None:
         self.structure.validate()
@@ -474,6 +752,7 @@ class ModelConfig:
             classes = len(self.vital_rates.female_transition_matrix)
 
         self._validate_population_mode(classes=classes)
+        self._validate_actions(classes=classes)
 
     def classes(self) -> int:
         if self.structure.kind == "age":
@@ -493,22 +772,45 @@ class ModelConfig:
         assert self.metapopulation is not None
         self.metapopulation.validate(age_classes=classes)
 
+    def _validate_actions(self, *, classes: int) -> None:
+        available_patches: set[str] | None = None
+        if self.metapopulation is not None:
+            available_patches = {p.name for p in self.metapopulation.patches}
+
+        seen: set[str] = set()
+        for a in self.actions:
+            _require(a.id not in seen, "model.actions: action ids must be unique")
+            seen.add(a.id)
+            a.validate(classes=classes, available_patches=available_patches)
+
 
 @dataclass(frozen=True, slots=True)
 class SimulationConfig:
     time_steps: int = 100
     replicates: int = 100
-    q_threshold: int = 50
+    quasi_extinction: QuasiExtinctionConfig = dataclasses.field(
+        default_factory=QuasiExtinctionConfig
+    )
     demo_noise: bool = True
     env_noise: bool = True
     seed: int | None = None
+    time_step_unit: str = "years"
+    time_step_length: float | None = 1.0
 
     def validate(self) -> None:
         _require(self.time_steps >= 0, "simulation: time_steps must be >= 0")
         _require(self.replicates > 0, "simulation: replicates must be > 0")
-        _require(self.q_threshold >= 0, "simulation: q_threshold must be >= 0")
+        self.quasi_extinction.validate()
         if self.seed is not None:
             _require(0 <= self.seed <= 2**32 - 1, "simulation: seed must fit in uint32")
+        _require(
+            str(self.time_step_unit).strip() != "", "simulation: time_step_unit must be non-empty"
+        )
+        if self.time_step_length is not None:
+            _require(
+                float(self.time_step_length) > 0.0,
+                "simulation: time_step_length must be > 0 when set",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -626,6 +928,7 @@ class PVAConfig:
             "structure": dataclasses.asdict(self.model.structure),
             "vital_rates": self.model.vital_rates.to_dict(),
             "catastrophe": dataclasses.asdict(self.model.catastrophe),
+            "actions": [dataclasses.asdict(a) for a in self.model.actions],
         }
         if self.model.population is not None:
             model["population"] = dataclasses.asdict(self.model.population)
@@ -671,7 +974,14 @@ def template_config() -> PVAConfig:
         male_birth_prop=0.5,
     )
     model = ModelConfig(vital_rates=vital, population=pop, catastrophe=CatastropheConfig())
-    sim = SimulationConfig(time_steps=100, replicates=100, q_threshold=50, seed=12345)
+    sim = SimulationConfig(
+        time_steps=100,
+        replicates=100,
+        quasi_extinction=QuasiExtinctionConfig(total=50),
+        seed=12345,
+        time_step_unit="years",
+        time_step_length=1.0,
+    )
     return PVAConfig(
         simulation=sim,
         model=model,
@@ -731,10 +1041,12 @@ def _from_legacy_dict(data: dict[str, Any]) -> PVAConfig:
     sim = SimulationConfig(
         time_steps=int(data.get("years", 100)),
         replicates=int(data.get("n_sim", 100)),
-        q_threshold=int(data.get("q_threshold", 50)),
+        quasi_extinction=QuasiExtinctionConfig(total=int(data.get("q_threshold", 50))),
         demo_noise=not bool(data.get("no_demo_noise", False)),
         env_noise=not bool(data.get("no_env_noise", False)),
         seed=data.get("seed"),
+        time_step_unit="years",
+        time_step_length=1.0,
     )
     return PVAConfig(
         simulation=sim,
@@ -748,7 +1060,8 @@ def _infer_schema_version(data: dict[str, Any]) -> int:
 
     Policy:
     - If explicitly provided, honor it.
-    - If missing, assume the current schema *unless* we detect legacy v1 uncertainty keys.
+    - If missing, infer from presence/absence of newer keys; otherwise fall back to older supported
+      schemas.
     """
     if "schema_version" in data:
         raw = data.get("schema_version")
@@ -760,7 +1073,22 @@ def _infer_schema_version(data: dict[str, Any]) -> int:
     unc_raw = data.get("uncertainty")
     if isinstance(unc_raw, dict) and ("sd_survival" in unc_raw or "sd_fertility" in unc_raw):
         return 1
-    return CURRENT_SCHEMA_VERSION
+
+    sim_raw = data.get("simulation")
+    if isinstance(sim_raw, dict) and (
+        "quasi_extinction" in sim_raw
+        or "time_step_unit" in sim_raw
+        or "time_step_length" in sim_raw
+    ):
+        return 7
+
+    model_raw = data.get("model")
+    if isinstance(model_raw, dict) and "actions" in model_raw:
+        return 7
+
+    # Default to the most recent pre-actions schema so configs without `schema_version`
+    # get migrated forward rather than treated as already-upgraded.
+    return 6
 
 
 def _migrate_v1_to_v2(data: dict[str, Any]) -> dict[str, Any]:
@@ -854,6 +1182,56 @@ def _migrate_v5_to_v6(data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _migrate_v6_to_v7(data: dict[str, Any]) -> dict[str, Any]:
+    """Migrate schema v6 -> v7.
+
+    v7 introduces:
+
+    - `simulation.quasi_extinction` (structured thresholds + criterion)
+    - `simulation.time_step_unit` / `simulation.time_step_length` (labelling metadata)
+    - `model.actions` (management actions framework)
+
+    Legacy v6 `simulation.q_threshold` is migrated into:
+
+    - `simulation.quasi_extinction.total`
+    """
+    out: dict[str, Any] = dict(data)
+    out["schema_version"] = 7
+
+    sim = out.get("simulation", {})
+    if sim is None:
+        sim = {}
+    if not isinstance(sim, dict):
+        raise ConfigError("simulation: expected a mapping")
+    sim = dict(sim)
+
+    if "quasi_extinction" not in sim:
+        q_threshold = int(sim.get("q_threshold", 50))
+        sim["quasi_extinction"] = {
+            "criterion": "any",
+            "total": q_threshold,
+            "female": None,
+            "male": None,
+        }
+    sim.pop("q_threshold", None)
+
+    sim.setdefault("time_step_unit", "years")
+    sim.setdefault("time_step_length", 1.0)
+
+    out["simulation"] = sim
+
+    model = out.get("model", {})
+    if model is None:
+        model = {}
+    if not isinstance(model, dict):
+        raise ConfigError("model: expected a mapping")
+    model = dict(model)
+    model.setdefault("actions", [])
+    out["model"] = model
+
+    return out
+
+
 def _parse_multiplier_distribution(
     raw: object,
     *,
@@ -913,6 +1291,10 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             data = _migrate_v5_to_v6(data)
             schema_version = 6
             continue
+        if schema_version == 6:
+            data = _migrate_v6_to_v7(data)
+            schema_version = 7
+            continue
         raise ConfigError(f"Unsupported schema migration path from {schema_version}")
 
     sim_raw = data.get("simulation", {})
@@ -920,16 +1302,41 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         raise ConfigError("simulation: expected a mapping")
     _require_keys(
         sim_raw,
-        {"time_steps", "replicates", "q_threshold", "demo_noise", "env_noise", "seed"},
+        {
+            "time_steps",
+            "replicates",
+            "quasi_extinction",
+            "demo_noise",
+            "env_noise",
+            "seed",
+            "time_step_unit",
+            "time_step_length",
+        },
         context="simulation",
+    )
+    qx_raw = sim_raw.get("quasi_extinction", {})
+    if qx_raw is None:
+        qx_raw = {}
+    if not isinstance(qx_raw, dict):
+        raise ConfigError("simulation.quasi_extinction: expected a mapping")
+    _require_keys(
+        qx_raw, {"criterion", "total", "female", "male"}, context="simulation.quasi_extinction"
+    )
+    qx = QuasiExtinctionConfig(
+        criterion=str(qx_raw.get("criterion", "any")),
+        total=qx_raw.get("total"),
+        female=qx_raw.get("female"),
+        male=qx_raw.get("male"),
     )
     sim = SimulationConfig(
         time_steps=int(sim_raw.get("time_steps", 100)),
         replicates=int(sim_raw.get("replicates", 100)),
-        q_threshold=int(sim_raw.get("q_threshold", 50)),
+        quasi_extinction=qx,
         demo_noise=bool(sim_raw.get("demo_noise", True)),
         env_noise=bool(sim_raw.get("env_noise", True)),
         seed=sim_raw.get("seed"),
+        time_step_unit=str(sim_raw.get("time_step_unit", "years")),
+        time_step_length=sim_raw.get("time_step_length", 1.0),
     )
 
     model_raw = data.get("model", {})
@@ -937,7 +1344,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         raise ConfigError("model: expected a mapping")
     _require_keys(
         model_raw,
-        {"structure", "vital_rates", "population", "metapopulation", "catastrophe"},
+        {"structure", "vital_rates", "population", "metapopulation", "catastrophe", "actions"},
         context="model",
     )
 
@@ -1220,6 +1627,199 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             regional_catastrophes=regional,
         )
 
+    actions_raw = model_raw.get("actions", [])
+    if actions_raw is None:
+        actions_raw = []
+    if not isinstance(actions_raw, list):
+        raise ConfigError("model.actions: expected a list")
+    actions: list[ActionConfig] = []
+    for i, a_raw in enumerate(actions_raw):
+        if not isinstance(a_raw, dict):
+            raise ConfigError(f"model.actions[{i}]: expected a mapping")
+        kind = str(a_raw.get("kind", "")).strip()
+        if kind == "":
+            raise ConfigError(f"model.actions[{i}].kind: must be non-empty")
+        action_id = str(a_raw.get("id", f"{kind}_{i + 1}"))
+
+        trigger_raw = a_raw.get("trigger")
+        trigger = None
+        if trigger_raw is not None:
+            if not isinstance(trigger_raw, dict):
+                raise ConfigError(f"model.actions[{i}].trigger: expected a mapping")
+            _require_keys(
+                trigger_raw,
+                {"metric", "op", "value", "patch"},
+                context=f"model.actions[{i}].trigger",
+            )
+            trigger = ActionTriggerConfig(
+                metric=str(trigger_raw.get("metric", "")),
+                op=str(trigger_raw.get("op", "")),
+                value=float(trigger_raw.get("value", 0.0)),
+                patch=trigger_raw.get("patch"),
+            )
+
+        max_applications = int(a_raw.get("max_applications", 1))
+        at_time_step = a_raw.get("at_time_step")
+        at_val: int | None = None if at_time_step is None else int(at_time_step)
+
+        if kind == "harvest":
+            _require_keys(
+                a_raw,
+                {
+                    "kind",
+                    "id",
+                    "at_time_step",
+                    "trigger",
+                    "max_applications",
+                    "patches",
+                    "sex",
+                    "classes",
+                    "mode",
+                    "quota",
+                    "proportion",
+                },
+                context=f"model.actions[{i}]",
+            )
+            patches_val = a_raw.get("patches")
+            patches_filter = (
+                None
+                if patches_val is None
+                else _as_list_strs(patches_val, context=f"model.actions[{i}].patches")
+            )
+            classes_val = a_raw.get("classes")
+            classes_list = (
+                None
+                if classes_val is None
+                else _as_list_ints(classes_val, context=f"model.actions[{i}].classes")
+            )
+            actions.append(
+                HarvestActionConfig(
+                    kind=kind,
+                    id=action_id,
+                    at_time_step=at_val,
+                    trigger=trigger,
+                    max_applications=max_applications,
+                    patches=patches_filter,
+                    sex=str(a_raw.get("sex", "both")),
+                    classes=classes_list,
+                    mode=str(a_raw.get("mode", "proportional")),
+                    quota=a_raw.get("quota"),
+                    proportion=a_raw.get("proportion"),
+                )
+            )
+            continue
+
+        if kind == "supplementation":
+            _require_keys(
+                a_raw,
+                {
+                    "kind",
+                    "id",
+                    "at_time_step",
+                    "trigger",
+                    "max_applications",
+                    "patches",
+                    "female_by_class",
+                    "male_by_class",
+                },
+                context=f"model.actions[{i}]",
+            )
+            patches_val = a_raw.get("patches")
+            patches_filter = (
+                None
+                if patches_val is None
+                else _as_list_strs(patches_val, context=f"model.actions[{i}].patches")
+            )
+            f_raw = a_raw.get("female_by_class")
+            m_raw = a_raw.get("male_by_class")
+            f_by = (
+                None
+                if f_raw is None
+                else _as_list_ints(f_raw, context=f"model.actions[{i}].female_by_class")
+            )
+            m_by = (
+                None
+                if m_raw is None
+                else _as_list_ints(m_raw, context=f"model.actions[{i}].male_by_class")
+            )
+            actions.append(
+                SupplementationActionConfig(
+                    kind=kind,
+                    id=action_id,
+                    at_time_step=at_val,
+                    trigger=trigger,
+                    max_applications=max_applications,
+                    patches=patches_filter,
+                    female_by_class=f_by,
+                    male_by_class=m_by,
+                )
+            )
+            continue
+
+        if kind == "translocation":
+            _require_keys(
+                a_raw,
+                {
+                    "kind",
+                    "id",
+                    "at_time_step",
+                    "trigger",
+                    "max_applications",
+                    "moves",
+                },
+                context=f"model.actions[{i}]",
+            )
+            moves_raw = a_raw.get("moves", [])
+            if not isinstance(moves_raw, list):
+                raise ConfigError(f"model.actions[{i}].moves: expected a list")
+            moves: list[TranslocationMoveConfig] = []
+            for j, m_raw in enumerate(moves_raw):
+                if not isinstance(m_raw, dict):
+                    raise ConfigError(f"model.actions[{i}].moves[{j}]: expected a mapping")
+                _require_keys(
+                    m_raw,
+                    {"from_patch", "to_patch", "female_by_class", "male_by_class", "strict"},
+                    context=f"model.actions[{i}].moves[{j}]",
+                )
+                f_raw = m_raw.get("female_by_class")
+                m2_raw = m_raw.get("male_by_class")
+                f_by = (
+                    None
+                    if f_raw is None
+                    else _as_list_ints(
+                        f_raw, context=f"model.actions[{i}].moves[{j}].female_by_class"
+                    )
+                )
+                m_by = (
+                    None
+                    if m2_raw is None
+                    else _as_list_ints(
+                        m2_raw, context=f"model.actions[{i}].moves[{j}].male_by_class"
+                    )
+                )
+                moves.append(
+                    TranslocationMoveConfig(
+                        from_patch=m_raw.get("from_patch"),
+                        to_patch=str(m_raw.get("to_patch", "")),
+                        female_by_class=f_by,
+                        male_by_class=m_by,
+                        strict=bool(m_raw.get("strict", False)),
+                    )
+                )
+            actions.append(
+                TranslocationActionConfig(
+                    kind=kind,
+                    id=action_id,
+                    at_time_step=at_val,
+                    trigger=trigger,
+                    max_applications=max_applications,
+                    moves=moves,
+                )
+            )
+            continue
+
+        raise ConfigError(f"model.actions[{i}].kind: unsupported action kind: {kind!r}")
+
     cat_raw = model_raw.get("catastrophe", {})
     if not isinstance(cat_raw, dict):
         raise ConfigError("model.catastrophe: expected a mapping")
@@ -1268,6 +1868,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             metapopulation=metapop,
             structure=structure,
             catastrophe=cat,
+            actions=actions,
         ),
         outputs=outputs,
         uncertainty=uncertainty,

@@ -4,8 +4,11 @@ import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
+from ..config import QuasiExtinctionConfig
+from ..quasi_extinction import quasi_extinction_from_summary
 from ..result import PVAResult, RunMetadata
 
 
@@ -68,12 +71,29 @@ def _read_patch_trajectories_csv(path: Path) -> list[pd.DataFrame]:
 def _quasi_extinction_times(
     trajectories: list[pd.DataFrame],
     *,
-    q_threshold: int,
+    quasi_extinction: QuasiExtinctionConfig,
 ) -> list[float]:
     times: list[float] = []
-    thr = int(q_threshold)
     for df in trajectories:
-        mask = df["total"] <= thr
+        totals = df["total"].to_numpy(dtype=float)
+        females = df["female"].to_numpy(dtype=float)
+        males = df["male"].to_numpy(dtype=float)
+
+        conds: list[np.ndarray] = []
+        if quasi_extinction.total is not None:
+            conds.append(totals <= float(int(quasi_extinction.total)))
+        if quasi_extinction.female is not None:
+            conds.append(females <= float(int(quasi_extinction.female)))
+        if quasi_extinction.male is not None:
+            conds.append(males <= float(int(quasi_extinction.male)))
+
+        if not conds:
+            mask = np.zeros_like(totals, dtype=bool)
+        elif quasi_extinction.criterion == "all":
+            mask = np.logical_and.reduce(conds)
+        else:
+            mask = np.logical_or.reduce(conds)
+
         if bool(mask.any()):
             times.append(float(df.loc[mask, "generation"].iloc[0]))
         else:
@@ -111,8 +131,8 @@ def read_run_outputs(run_dir: str | Path) -> PVAResult:
     summary: dict[str, Any] = dict(summary_raw)
 
     trajectories = _read_trajectories_csv(trajectories_path)
-    q_threshold = int(summary.get("q_threshold", 0))
-    times = _quasi_extinction_times(trajectories, q_threshold=q_threshold)
+    qx = quasi_extinction_from_summary(summary)
+    times = _quasi_extinction_times(trajectories, quasi_extinction=qx)
 
     patch_trajectories = None
     patch_path = run_dir / "patch_trajectories.csv"

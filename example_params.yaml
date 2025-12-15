@@ -1,17 +1,27 @@
-# Canonical example configuration for py-pva (MVP schema).
+# Canonical example configuration for py-pva (current schema).
 #
 # This file is intentionally small and readable. It is used by:
 # - `pva run example_params.yaml --out results/`
 # - the Artefact Review Cycle described in docs/workflow.md
+schema_version: 7
+
 simulation:
   time_steps: 100
   replicates: 100
-  q_threshold: 50
+  quasi_extinction:
+    criterion: any
+    total: 50
+    female: null
+    male: null
   demo_noise: true
   env_noise: true
   seed: 12345
+  time_step_unit: years
+  time_step_length: 1.0
 
 model:
+  structure:
+    kind: age
   vital_rates:
     female_survival: [0.5, 0.7, 0.6, 0.4, 0.2]
     male_survival: [0.5, 0.7, 0.6, 0.4, 0.2]
@@ -25,6 +35,7 @@ model:
     carrying_capacity: 500
     reproduction_age: 1
     male_birth_prop: 0.5
+  actions: []
   catastrophe:
     probability: 0.0
     mortality_rate: 0.0

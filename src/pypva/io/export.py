@@ -73,6 +73,40 @@ def write_run_outputs(
                     [replicate, int(row.generation), int(row.female), int(row.male), int(row.total)]
                 )
 
+    if config.model.actions or result.action_events:
+        actions_path = out_dir / "interventions_applied.csv"
+        with actions_path.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(
+                [
+                    "replicate",
+                    "time_step",
+                    "action_id",
+                    "kind",
+                    "patch",
+                    "from_patch",
+                    "to_patch",
+                    "female_by_class",
+                    "male_by_class",
+                    "note",
+                ]
+            )
+            for ev in result.action_events:
+                writer.writerow(
+                    [
+                        int(ev.get("replicate", 0)),
+                        int(ev.get("time_step", 0)),
+                        str(ev.get("action_id", "")),
+                        str(ev.get("kind", "")),
+                        str(ev.get("patch", "")),
+                        str(ev.get("from_patch", "")),
+                        str(ev.get("to_patch", "")),
+                        str(ev.get("female_by_class", "[]")),
+                        str(ev.get("male_by_class", "[]")),
+                        str(ev.get("note", "")),
+                    ]
+                )
+
     if result.patch_trajectories is not None:
         patch_path = out_dir / "patch_trajectories.csv"
         with patch_path.open("w", encoding="utf-8", newline="") as f:

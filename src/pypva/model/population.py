@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..config import QuasiExtinctionConfig
 from .catastrophe import Catastrophe
 from .sampling import deterministic_multinomial
 from .vital_rates import VitalRates
@@ -29,8 +30,8 @@ class Population:
     def total_population(self) -> int:
         return int(self.female.sum() + self.male.sum())
 
-    def is_quasi_extinct(self, q_threshold: int) -> bool:
-        return self.total_population() <= q_threshold
+    def is_quasi_extinct(self, spec: QuasiExtinctionConfig) -> bool:
+        return spec.is_met(female=int(self.female.sum()), male=int(self.male.sum()))
 
     def advance_generation(
         self,

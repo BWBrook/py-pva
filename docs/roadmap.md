@@ -80,10 +80,10 @@ The long-run goal is a credible open-source replacement for mainstream PVA workf
 
 ## Management actions (Vortex-class workflow) (0.5.x line)
 
-- [ ] **WP-020**: Action schedule framework (apply interventions by time step and/or triggers)
-- [ ] **WP-021**: Harvest module (quota, proportional, age/sex selective)
-- [ ] **WP-022**: Supplementation module (stocking, captive release, head-start cohorts)
-- [ ] **WP-023**: Translocation/reintroduction module (move individuals among patches; staged releases)
+- [x] **WP-020**: Action schedule framework (apply interventions by time step and/or triggers)
+- [x] **WP-021**: Harvest module (quota, proportional, age/sex selective)
+- [x] **WP-022**: Supplementation module (stocking, captive release, head-start cohorts)
+- [x] **WP-023**: Translocation/reintroduction module (move individuals among patches; staged releases)
 
 ## Advanced stochasticity + density dependence (0.6.x line)
 

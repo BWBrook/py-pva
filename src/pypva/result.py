@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import platform as _platform
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -65,6 +65,7 @@ class PVAResult:
     summary: dict[str, Any]
     metadata: RunMetadata
     patch_trajectories: list[pd.DataFrame] | None = None
+    action_events: list[dict[str, Any]] = field(default_factory=list)
 
     @staticmethod
     def build_metadata(

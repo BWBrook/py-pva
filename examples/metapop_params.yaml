@@ -1,12 +1,18 @@
-schema_version: 6
+schema_version: 7
 
 simulation:
   time_steps: 50
   replicates: 50
-  q_threshold: 20
+  quasi_extinction:
+    criterion: any
+    total: 20
+    female: null
+    male: null
   demo_noise: true
   env_noise: true
   seed: 123
+  time_step_unit: years
+  time_step_length: 1.0
 
 model:
   structure:
@@ -90,6 +96,8 @@ model:
     probability: 0.05
     mortality_rate: 0.30
 
+  actions: []
+
 outputs:
   make_plots: true
 
@@ -98,4 +106,3 @@ uncertainty:
   survival_multiplier: {dist: fixed, value: 1.0}
   fertility_multiplier: {dist: fixed, value: 1.0}
   carrying_capacity_multiplier: {dist: fixed, value: 1.0}
-

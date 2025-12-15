@@ -26,21 +26,28 @@ A config is a YAML mapping with these top-level keys:
 Example:
 
 ```yaml
-schema_version: 6
+schema_version: 7
 
 simulation:
   time_steps: 100
   replicates: 100
-  q_threshold: 50
+  quasi_extinction:
+    criterion: any
+    total: 50
+    female: null
+    male: null
   demo_noise: true
   env_noise: true
   seed: 12345
+  time_step_unit: years
+  time_step_length: 1.0
 
 model:
   structure:
     kind: age
   vital_rates: { ... }
   population: { ... }  # or metapopulation: { ... }
+  actions: []
   catastrophe: { ... }
 
 outputs:
@@ -57,14 +64,14 @@ uncertainty:
 
 `schema_version` is an integer that version-controls the YAML schema.
 
-- If omitted, py-pva assumes the current supported schema version.
+- If omitted, py-pva **infers** a schema version from the config shape and migrates forward as needed.
 - If a config declares a **newer** schema version than the installed py-pva supports, py-pva fails fast with a
   clear error.
 
 Notes:
 
-- The current schema is `6`.
-- Schema `1`–`5` configs are still accepted and will be migrated to schema `6`
+- The current schema is `7`.
+- Schema `1`–`6` configs are still accepted and will be migrated to schema `7`
   during loading and by `pva migrate`.
 
 To rewrite an older config into the current schema (including filling default sections/fields), use:
@@ -87,15 +94,34 @@ Number of replicate simulations to run.
 
 - Must be `> 0`.
 
-### `simulation.q_threshold` (int, default: 50)
+### `simulation.quasi_extinction` (mapping, default: `{criterion: any, total: 50}`)
 
-Quasi-extinction threshold. A replicate is considered **quasi-extinct** once:
+Defines the quasi-extinction event used for stopping + risk metrics.
 
-- `female + male <= q_threshold`
+Threshold conditions (when the corresponding field is set):
 
-and the replicate is padded with zeros for the remaining time steps in exports.
+- `total`: `female + male <= total`
+- `female`: `female <= female`
+- `male`: `male <= male`
 
-- Must be `>= 0`.
+The `criterion` combines the specified conditions:
+
+- `any` (default): quasi-extinction triggers when **any** specified threshold is breached.
+- `all`: quasi-extinction triggers only when **all** specified thresholds are breached.
+
+Notes:
+
+- Once quasi-extinction triggers, the replicate is padded with zeros for the remaining time steps in exports.
+- Literal extinction is the special case: `{total: 0, female: null, male: null}`.
+
+Constraints:
+
+- At least one of `total`, `female`, or `male` must be set (non-null).
+- Any set thresholds must be `>= 0`.
+
+Migration note:
+
+- Legacy `simulation.q_threshold` is migrated into `simulation.quasi_extinction.total`.
 
 ### `simulation.demo_noise` (bool, default: true)
 
@@ -120,6 +146,20 @@ Notes:
 - The runner derives a **per-replicate seed schedule** from the base seed using
   `numpy.random.SeedSequence(...).spawn(replicates)` and records the resulting
   `replicate_seeds` in `run_metadata.json`.
+
+### `simulation.time_step_unit` (str, default: `"years"`)
+
+A **labelling** string for the x-axis unit used in plots and tables.
+
+- This does not change simulation logic.
+- Outputs use this unit label (default: years).
+
+### `simulation.time_step_length` (float | null, default: `1.0`)
+
+Optional **labelling** metadata indicating how long one time step is in units of `time_step_unit`.
+
+- This does not change simulation logic.
+- Must be `> 0` when set.
 
 ## `model`
 
@@ -420,6 +460,94 @@ Constraints:
 
 The catastrophe is considered “enabled” when **both** are `> 0.0`.
 
+### `model.actions` (list[action], default: empty)
+
+Ordered list of management actions (interventions).
+
+Actions can be **scheduled** (apply at a specific time step) or **triggered** (apply when a condition is met).
+
+Each action mapping has:
+
+- `kind` (str, required): one of:
+  - `harvest`
+  - `supplementation`
+  - `translocation`
+- `id` (str, required): unique within the config (used in logs/outputs)
+- exactly one of:
+  - `at_time_step` (int, `>= 0`): apply at this time step
+  - `trigger` (mapping): apply when a trigger condition is met (see below)
+- `max_applications` (int, default: 1): maximum number of times this action can apply per replicate
+
+Action ordering and timing:
+
+- Actions are applied in the order listed in `model.actions`.
+- Triggers are evaluated at the **start** of a time step (before demography).
+- In metapopulation runs, habitat updates for that time step are applied **before** action triggers/actions.
+
+Outputs:
+
+- Applied actions are recorded in `interventions_applied.csv` in the run output folder.
+
+#### Action triggers (`trigger`)
+
+Trigger mapping fields:
+
+- `metric` (str, required): one of:
+  - `total`, `female`, `male` (single-pop or metapop total)
+  - `occupied_patches`, `enabled_patches` (metapop only)
+- `op` (str, required): one of `<`, `<=`, `>`, `>=`, `==`, `!=`
+- `value` (float, required): right-hand side for the comparison
+- `patch` (str | null, optional): metapop only; if set, the trigger is evaluated for the named patch (valid only for
+  `total`/`female`/`male`)
+
+#### Harvest action (`kind: harvest`)
+
+Harvest removes individuals from selected buckets.
+
+Fields:
+
+- `patches` (list[str] | null, optional): metapop only; if set, harvest targets only these patches; if `null`/omitted,
+  targets all patches
+- `sex` (str, default: `both`): `female|male|both`
+- `classes` (list[int] | null, optional): class indices to target; if `null`/omitted, targets all classes
+- `mode` (str, default: `proportional`): `quota|proportional`
+- `quota` (int, required when `mode: quota`): total number to remove across the targeted buckets
+- `proportion` (float, required when `mode: proportional`): fraction to remove from each targeted bucket (in `[0, 1]`)
+
+#### Supplementation action (`kind: supplementation`)
+
+Supplementation adds cohorts to one or more populations.
+
+Fields:
+
+- `patches` (list[str] | null, optional): metapop only; if set, targets only these patches; if `null`/omitted, targets
+  all patches
+- `female_by_class` (list[int] | null, optional): counts to add by class
+- `male_by_class` (list[int] | null, optional): counts to add by class
+
+Constraints:
+
+- At least one of `female_by_class` or `male_by_class` must be set.
+- Any provided arrays must have length equal to the number of classes and contain only `>= 0` integers.
+
+#### Translocation/reintroduction action (`kind: translocation`)
+
+Translocation moves cohorts among patches, and `from_patch: null` represents an **external source**
+(reintroduction).
+
+Fields:
+
+- `moves` (list[move], required): one or more move specifications
+
+Each move mapping has:
+
+- `from_patch` (str | null): donor patch name, or `null` for an external source
+- `to_patch` (str): recipient patch name
+- `female_by_class` (list[int] | null, optional): requested female counts by class
+- `male_by_class` (list[int] | null, optional): requested male counts by class
+- `strict` (bool, default: false): if true, error when the donor patch has insufficient individuals; if false, the move
+  is capped to availability
+
 ## `outputs`
 
 ### `outputs.make_plots` (bool, default: true)
@@ -506,6 +634,10 @@ Every run output directory contains:
 - `trajectories.csv`
 - `risk_by_generation.csv`
 
+If the config includes management actions (`model.actions`), it also contains:
+
+- `interventions_applied.csv` (may be empty if no actions triggered)
+
 If the config is a **metapopulation** (`model.metapopulation`), it also contains:
 
 - `patch_trajectories.csv`
@@ -523,7 +655,9 @@ If plots are enabled, it also contains:
 
 One row per generation with decision-ready summaries:
 
-- `fraction_at_or_below_threshold`: fraction of replicates with `total <= q_threshold` at that time step
+- `fraction_at_or_below_threshold`: fraction of replicates meeting the configured quasi-extinction criterion at that time
+  step
+- `quasi_extinction_*`: the quasi-extinction definition used (thresholds + criterion) for auditability
 - `mean_total`, `median_total`
 - quantiles of total population size (`q05_total`, `q25_total`, `q75_total`, `q95_total`)
 
@@ -567,7 +701,7 @@ Seeding note (fair comparisons by default):
 
 `pva sweep` targets a single config field using a **dot-path**:
 
-- dot-separated mapping keys (e.g., `simulation.q_threshold`)
+- dot-separated mapping keys (e.g., `simulation.quasi_extinction.total`)
 - list indexes using square brackets (e.g., `model.vital_rates.female_survival[0]`)
 
 Rules:
@@ -590,7 +724,7 @@ pva sweep example_params.yaml --param model.vital_rates.female_survival[0] --val
 `--values` accepts one or more **YAML scalars**, so you can pass integers, floats, booleans, or `null`:
 
 ```bash
-pva sweep example_params.yaml --param simulation.q_threshold --values 0 10 20 50 --out sweep_q/
+pva sweep example_params.yaml --param simulation.quasi_extinction.total --values 0 10 20 50 --out sweep_q/
 ```
 
 For **integer** parameters, you can also use an inclusive integer range shorthand:
@@ -619,7 +753,7 @@ Mapping to the new schema:
 
 - `years` → `simulation.time_steps`
 - `n_sim` → `simulation.replicates`
-- `q_threshold` → `simulation.q_threshold`
+- `q_threshold` → `simulation.quasi_extinction.total`
 - `no_demo_noise` → `simulation.demo_noise` (inverted)
 - `no_env_noise` → `simulation.env_noise` (inverted)
 - `seed` → `simulation.seed`

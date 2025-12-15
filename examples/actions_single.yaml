@@ -1,0 +1,67 @@
+# Single-pop management actions example (schema v7).
+#
+# Demonstrates:
+# - scheduled harvest (quota, class-selective)
+# - trigger-based supplementation (one-time rescue release)
+schema_version: 7
+
+simulation:
+  time_steps: 50
+  replicates: 50
+  quasi_extinction:
+    criterion: any
+    total: 30
+    female: null
+    male: null
+  demo_noise: true
+  env_noise: true
+  seed: 12345
+  time_step_unit: years
+  time_step_length: 1.0
+
+model:
+  structure:
+    kind: age
+
+  vital_rates:
+    female_survival: [0.5, 0.7, 0.6, 0.4, 0.2]
+    male_survival: [0.5, 0.7, 0.6, 0.4, 0.2]
+    female_fertility: [0.0, 2.0, 2.0, 1.0, 0.0]
+    male_fertility: [0.0, 0.0, 0.0, 0.0, 0.0]
+    env_sd_survival: 0.05
+    env_sd_fertility: 0.10
+
+  population:
+    initial_females: [50, 50, 0, 0, 0]
+    initial_males: [50, 50, 0, 0, 0]
+    carrying_capacity: 500
+    density_dependence: posthoc_cap
+    reproduction_age: 1
+    male_birth_prop: 0.5
+
+  actions:
+    # Harvest adults at a single scheduled time step.
+    - kind: harvest
+      id: harvest_quota_adults
+      at_time_step: 10
+      max_applications: 1
+      sex: both
+      classes: [1, 2, 3, 4]
+      mode: quota
+      quota: 60
+
+    # Trigger one rescue release if the population declines.
+    - kind: supplementation
+      id: rescue_release
+      trigger: {metric: total, op: "<=", value: 60.0}
+      max_applications: 1
+      female_by_class: [0, 25, 0, 0, 0]
+      male_by_class: [0, 25, 0, 0, 0]
+
+  catastrophe:
+    probability: 0.0
+    mortality_rate: 0.0
+
+outputs:
+  make_plots: true
+

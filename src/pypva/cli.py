@@ -16,6 +16,7 @@ from .config_path import set_by_path
 from .gsa import GSASpecError, load_gsa_spec, run_gsa, write_gsa_outputs
 from .io.read import read_run_outputs
 from .metrics import risk_by_generation_from_result
+from .quasi_extinction import quasi_extinction_from_summary
 from .reporting import Reporter
 
 
@@ -205,6 +206,16 @@ def _unique_names(names: list[str]) -> list[str]:
         seen.add(candidate)
         out.append(candidate)
     return out
+
+
+def _time_step_xlabel_from_units(units: list[str]) -> str:
+    cleaned = {str(u).strip() or "time steps" for u in units}
+    if len(cleaned) != 1:
+        return "Time step"
+    unit = next(iter(cleaned))
+    if unit.lower() in {"year", "years"}:
+        return "Year"
+    return f"Time step ({unit})"
 
 
 def _derive_uint32_seed(payload: object) -> int:
@@ -399,6 +410,7 @@ def main(argv: list[str] | None = None) -> None:
 
         rows: list[dict[str, object]] = []
         risk_tables: dict[str, pd.DataFrame] = {}
+        time_units: list[str] = []
 
         for name, cfg_path in zip(scenario_names, cfg_paths, strict=True):
             try:
@@ -428,6 +440,8 @@ def main(argv: list[str] | None = None) -> None:
                 raise SystemExit(3) from None
 
             risk_tables[name] = risk_by_generation_from_result(result)
+            time_units.append(str(cfg.simulation.time_step_unit))
+            qx = quasi_extinction_from_summary(result.summary)
             rows.append(
                 {
                     "scenario": name,
@@ -436,7 +450,10 @@ def main(argv: list[str] | None = None) -> None:
                     "config_hash": result.metadata.config_hash,
                     "base_seed": int(result.metadata.base_seed),
                     "replicates": int(result.summary.get("replicates", 0)),
-                    "q_threshold": int(result.summary.get("q_threshold", 0)),
+                    "quasi_extinction_criterion": str(qx.criterion),
+                    "quasi_extinction_total_threshold": qx.total,
+                    "quasi_extinction_female_threshold": qx.female,
+                    "quasi_extinction_male_threshold": qx.male,
                     "quasi_extinction_probability": float(
                         result.summary.get("quasi_extinction_probability", float("nan"))
                     ),
@@ -478,7 +495,7 @@ def main(argv: list[str] | None = None) -> None:
                     label=name,
                 )
 
-            ax.set_xlabel("Generation")
+            ax.set_xlabel(_time_step_xlabel_from_units(time_units))
             ax.set_ylabel("Fraction at/below threshold")
             ax.set_title("Quasi-extinction risk over time")
             ax.legend()
@@ -578,6 +595,7 @@ def main(argv: list[str] | None = None) -> None:
                 print(f"{name}: {exc}", file=sys.stderr)
                 raise SystemExit(3) from None
 
+            qx = quasi_extinction_from_summary(result.summary)
             sweep_rows.append(
                 {
                     "param": str(args.param),
@@ -586,7 +604,10 @@ def main(argv: list[str] | None = None) -> None:
                     "config_hash": result.metadata.config_hash,
                     "base_seed": int(result.metadata.base_seed),
                     "replicates": int(result.summary.get("replicates", 0)),
-                    "q_threshold": int(result.summary.get("q_threshold", 0)),
+                    "quasi_extinction_criterion": str(qx.criterion),
+                    "quasi_extinction_total_threshold": qx.total,
+                    "quasi_extinction_female_threshold": qx.female,
+                    "quasi_extinction_male_threshold": qx.male,
                     "quasi_extinction_probability": float(
                         result.summary.get("quasi_extinction_probability", float("nan"))
                     ),
@@ -686,6 +707,7 @@ def main(argv: list[str] | None = None) -> None:
                 "patch_risk_by_generation.csv",
                 "occupancy_by_generation.csv",
                 "patch_colonization_events.csv",
+                "interventions_applied.csv",
             ]:
                 src = run_dir / name
                 if not src.exists():
