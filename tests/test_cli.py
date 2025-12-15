@@ -102,6 +102,26 @@ def test_reproducible_outputs(tmp_path) -> None:
         assert (out_a / filename).read_bytes() == (out_b / filename).read_bytes()
 
 
+def test_parallel_replicates_match_serial_bitwise(tmp_path) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+
+    out_serial = tmp_path / "out_serial"
+    out_parallel = tmp_path / "out_parallel"
+
+    cli.main(["run", str(cfg_path), "--out", str(out_serial), "--no-plots", "--workers", "1"])
+    cli.main(["run", str(cfg_path), "--out", str(out_parallel), "--no-plots", "--workers", "2"])
+
+    for filename in [
+        "config.normalized.yaml",
+        "run_metadata.json",
+        "summary.json",
+        "trajectories.csv",
+        "risk_by_generation.csv",
+    ]:
+        assert (out_serial / filename).read_bytes() == (out_parallel / filename).read_bytes()
+
+
 def test_seed_override_is_reflected_in_exported_config(tmp_path) -> None:
     cfg_path = tmp_path / "config.yaml"
     _write_small_config(cfg_path)

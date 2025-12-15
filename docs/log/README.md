@@ -3,11 +3,17 @@
 Last updated: 2025-12-15
 
 Entries:
+- 2025-12-14_beta-foundation-scenarios-and-risk.md
 - 2025-12-14_config-reference.md
 - 2025-12-14_config-schema-versioning.md
 - 2025-12-14_inherited-repo-state.md
 - 2025-12-14_mvp-packaging-cli-and-artefacts.md
+- 2025-12-14_pi-review-zip-naming.md
+- 2025-12-14_pi-round1-artefact-refresh.md
+- 2025-12-14_pi-round1-release-hardening.md
 - 2025-12-14_public-api-and-ci-smoke.md
+- 2025-12-14_sweeps-uncertainty-fair-compare.md
+- 2025-12-14_tests-and-gap-audit.md
 - 2025-12-14_wp001-sweep-range-and-artefacts.md
 - 2025-12-14_wp002-parameter-uncertainty-distributions.md
 - 2025-12-14_wp003-compare-fair-seeds-and-metadata.md
@@ -19,9 +25,7 @@ Entries:
 - 2025-12-15_pi-policy-alignment.md
 - 2025-12-15_wp020-023-management-actions.md
 - 2025-12-15_wp040-044-advanced-stochasticity-density.md
-- 2025-12-14_pi-round1-release-hardening.md
-- 2025-12-14_pi-round1-artefact-refresh.md
-- 2025-12-14_pi-review-zip-naming.md
-- 2025-12-14_beta-foundation-scenarios-and-risk.md
-- 2025-12-14_sweeps-uncertainty-fair-compare.md
-- 2025-12-14_tests-and-gap-audit.md
+- 2025-12-15_wp050-052_genetics-module.md
+- 2025-12-15_wp060-062_data-and-estimation-helpers.md
+- 2025-12-15_wp070-072_reporting-and-examples.md
+- 2025-12-15_wp080-081_parallel-workers-and-benchmarks.md

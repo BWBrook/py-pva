@@ -211,6 +211,7 @@ def run_gsa(
     *,
     base_seed: int,
     independent_seeds: bool = False,
+    workers: int | None = None,
 ) -> GSAResult:
     """Run a PRCC-based global sensitivity analysis.
 
@@ -251,7 +252,7 @@ def run_gsa(
 
         cfg = from_dict(dct)
         run_seed = base_seed_int if sample_seeds is None else int(sample_seeds[i])
-        result = run(cfg, seed=run_seed)
+        result = run(cfg, seed=run_seed, workers=workers)
         metric_value = float(result.summary.get(spec.metric, float("nan")))
         row["metric"] = spec.metric
         row[spec.metric] = metric_value

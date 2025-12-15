@@ -113,8 +113,8 @@ The long-run goal is a credible open-source replacement for mainstream PVA workf
 
 ## Performance + scaling (still deterministic) (0.9.x line)
 
-- [ ] **WP-080**: Deterministic parallel replicates (stable RNG spawning; reproducibility tests)
-- [ ] **WP-081**: Benchmarks + profiling harness (documented performance envelope; regression guardrails)
+- [x] **WP-080**: Deterministic parallel replicates (stable RNG spawning; reproducibility tests)
+- [x] **WP-081**: Benchmarks + profiling harness (documented performance envelope; regression guardrails)
 
 ## 1.0 stabilization (1.0.0 line)
 

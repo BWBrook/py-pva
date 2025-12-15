@@ -68,6 +68,12 @@ Management actions (interventions):
    pva run example_params.yaml --out results/example_run
    ```
 
+   For larger replicate counts, you can parallelize replicates deterministically:
+
+   ```bash
+   pva run example_params.yaml --out results/example_run --workers 4
+   ```
+
 4. Validate or create configs:
 
    ```bash
@@ -121,6 +127,8 @@ Every `pva run` output folder includes run metadata to support auditability:
 * config hash and normalized config (`config.normalized.yaml`)
 * seed schedule (per replicate)
 * Python/platform information
+
+See `docs/performance.md` for the deterministic parallel replicate policy and benchmarking harness.
 
 ## License
 

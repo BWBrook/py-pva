@@ -613,3 +613,47 @@ Reproducibility policy:
 **Rationale:** Practitioners often need a single file (PDF) or a self-contained shareable folder (HTML) for managers and
 stakeholders who will not inspect raw CSVs. Using matplotlib keeps the dependency footprint small and the workflow
 offline-first.
+
+## 2025-12-15 — Deterministic parallel replicates (`--workers`)
+
+**Decision:** Add an execution-time parallelization option for replicate simulations that preserves determinism.
+
+User-facing behavior:
+
+- `pva run ... --workers N` runs replicate simulations in parallel worker processes when `N > 1`.
+- `pva compare`, `pva sweep`, and `pva gsa` also accept `--workers` to apply the same parallel replicate strategy to each
+  underlying run.
+
+Reproducibility policy:
+
+- With the same config + base seed, `--workers 1` and `--workers N` **must** produce **byte-identical** core run outputs
+  (CSV/JSON/YAML artefacts written by `pva run` when `--no-plots` is used).
+- `--workers` is treated as an **execution knob**, not a model parameter:
+  - it is not included in the config hash, and
+  - it is not recorded in the run metadata used for byte-identity checks.
+
+Implementation:
+
+- Parallelism uses `concurrent.futures.ProcessPoolExecutor` and a per-replicate seed schedule derived from the base seed.
+- Results are gathered and aggregated in **replicate index order** to avoid any ordering-dependent floating-point
+  aggregation differences.
+
+**Rationale:** Practitioners need faster runs for large replicate counts, but scientific reproducibility and auditability
+are non-negotiable. Parallelism is safe here because replicates are independent given explicit per-replicate RNG streams.
+
+## 2025-12-15 — Benchmark + profiling harness (offline, non-gated)
+
+**Decision:** Track performance via an offline benchmark/profiling harness rather than CI runtime thresholds.
+
+- Benchmark/profiling script: `scripts/benchmark.py`
+  - writes `benchmark.json` (timing summaries across worker counts)
+  - optional cProfile outputs (`profile_workers_*.pstats` and `.txt`)
+
+CI policy:
+
+- CI enforces **determinism and correctness** (including a bitwise identity test for `--workers 1` vs `--workers 2`).
+- CI does **not** enforce hard runtime thresholds (CI hardware is too variable); performance is tracked via artefact
+  runs and engineering logs.
+
+**Rationale:** This provides practical guardrails (the harness stays runnable and results are recorded) without flaky
+timing failures.

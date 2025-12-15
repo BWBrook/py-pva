@@ -13,6 +13,7 @@ nav:
   - Product Brief: product_brief.md
   - Architecture: architecture.md
   - Validation: validation.md
+  - Performance: performance.md
   - Workflow: workflow.md
   - Roadmap: roadmap.md
   - Decisions: decisions.md
@@ -42,7 +43,10 @@ nav:
       - 2025-12-15 — PI Policy Alignment: log/2025-12-15_pi-policy-alignment.md
       - 2025-12-15 — WP-020..023 Management Actions: log/2025-12-15_wp020-023-management-actions.md
       - 2025-12-15 — WP-040..044 Advanced Stochasticity: log/2025-12-15_wp040-044-advanced-stochasticity-density.md
+      - 2025-12-15 — WP-050..052 Genetics: log/2025-12-15_wp050-052_genetics-module.md
+      - 2025-12-15 — WP-060..062 Data + Estimation: log/2025-12-15_wp060-062_data-and-estimation-helpers.md
       - 2025-12-15 — WP-070..072 Reporting + Examples: log/2025-12-15_wp070-072_reporting-and-examples.md
+      - 2025-12-15 — WP-080..081 Performance + Scaling: log/2025-12-15_wp080-081_parallel-workers-and-benchmarks.md
       - Index: log/README.md
 
 theme:

@@ -58,6 +58,12 @@ def _build_parser() -> argparse.ArgumentParser:
     run_p.add_argument(
         "--seed", type=int, default=None, help="Override the base seed from the config."
     )
+    run_p.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Number of worker processes for parallel replicates (default: 1).",
+    )
 
     cmp_p = sub.add_parser(
         "compare",
@@ -71,6 +77,12 @@ def _build_parser() -> argparse.ArgumentParser:
     cmp_p.add_argument("--no-plots", action="store_true", help="Skip generating plots.")
     cmp_p.add_argument(
         "--seed", type=int, default=None, help="Override the base seed for all scenarios."
+    )
+    cmp_p.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Number of worker processes for parallel replicates per scenario (default: 1).",
     )
     cmp_p.add_argument(
         "--independent-seeds",
@@ -103,6 +115,12 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Override the base seed for all sweep points (recommended for fair comparisons).",
+    )
+    sweep_p.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Number of worker processes for parallel replicates per sweep point (default: 1).",
     )
     sweep_p.add_argument(
         "--independent-seeds",
@@ -271,6 +289,12 @@ def _build_parser() -> argparse.ArgumentParser:
             "Override the base seed used for sampling and (by default) for simulation runs. "
             "Recommended for reproducible analyses."
         ),
+    )
+    gsa_p.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Number of worker processes for parallel replicates per run (default: 1).",
     )
     gsa_p.add_argument(
         "--independent-seeds",
@@ -443,7 +467,7 @@ def main(argv: list[str] | None = None) -> None:
             )
 
         try:
-            result = run(cfg, seed=args.seed)
+            result = run(cfg, seed=args.seed, workers=int(args.workers))
             out_dir = write_outputs(
                 cfg,
                 result,
@@ -538,7 +562,7 @@ def main(argv: list[str] | None = None) -> None:
 
             try:
                 seed_override = args.seed if args.independent_seeds else common_seed
-                result = run(cfg, seed=seed_override)
+                result = run(cfg, seed=seed_override, workers=int(args.workers))
                 scenario_dir = scenarios_dir / name
                 write_outputs(
                     cfg,
@@ -694,7 +718,7 @@ def main(argv: list[str] | None = None) -> None:
             sweep_seed_override = args.seed if args.independent_seeds else sweep_common_seed
 
             try:
-                result = run(cfg, seed=sweep_seed_override)
+                result = run(cfg, seed=sweep_seed_override, workers=int(args.workers))
                 point_dir = points_dir / name
                 write_outputs(
                     cfg,
@@ -1308,6 +1332,7 @@ def main(argv: list[str] | None = None) -> None:
                 spec,
                 base_seed=int(base_seed),
                 independent_seeds=bool(args.independent_seeds),
+                workers=int(args.workers),
             )
         except (ConfigError, ValueError) as exc:
             print(str(exc), file=sys.stderr)
