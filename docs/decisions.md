@@ -342,3 +342,71 @@ schema version used by the toolchain).
 * Config schema migration policy beyond v1 (support window, breaking vs non-breaking schema changes)
 * Whether to keep `pandas` as a required dependency vs optional extra
 * Output formats (CSV vs Parquet; single file vs per-replicate files)
+
+## 2025-12-15 — PI policy alignment (binding)
+
+These decisions are treated as **binding policy** for future work. Do not re-litigate unless there is concrete
+breakage.
+
+### Time-step terminology and units
+
+**Decision:** Internals use **time steps** (unit-agnostic); user-facing default label is **years**.
+
+**Guidelines:**
+
+- Keep simulation maths unit-agnostic (`t = 0..T`).
+- Add/maintain output labelling metadata fields:
+  - `time_step_unit: "years"` (default), and optionally
+  - `time_step_length: 1.0`
+  These are for labelling/interpretation only (not simulation logic).
+- CLI/docs should say “time steps (default: years)”. Outputs (plots/CSVs) should use the unit label when present.
+
+### Quasi-extinction definition (thresholds and criteria)
+
+**Decision:** Default quasi-extinction remains a **total population threshold**, but py-pva must support **optional
+sex-specific thresholds**.
+
+**Guidelines:**
+
+- Introduce a structured config block that can express thresholds for: `total`, `female`, `male`, plus a combination
+  rule like `criterion: any|all` (default: `any` = breach of any specified threshold triggers quasi-extinction).
+- Backward compatibility: legacy `simulation.q_threshold` must map to `quasi_extinction.total` via schema migration (no
+  silent semantic drift).
+- All derived metrics (`risk_by_generation`, time-to-event, summaries) must be computed against the chosen criterion and
+  recorded in run metadata.
+
+### Practitioner-centric outputs (what matters most)
+
+**Decision:** The “core” practitioner outputs are:
+
+- risk-over-time curve (fraction at/below threshold by time step) — headline artefact
+- quasi-extinction probability at horizon `T` (final time step)
+- time-to-quasi-extinction distribution (at least median; ideally also quantiles and “never reached” count)
+- trajectory summaries (mean/quantiles of `N` over time) plus raw/rectangular exports
+
+**Guidelines:**
+
+- Keep everything machine-readable (`summary.json`, `risk_by_generation.csv`, `trajectories.csv`) plus at least one plot.
+- If we add “probability below threshold by year `T`”, treat it as a view over `risk_by_generation` (not a bespoke
+  mechanism).
+
+### Default density dependence
+
+**Decision:** Default remains `posthoc_cap` (strictly enforce `total ≤ K`). Alternative modes are opt-in.
+
+**Guidelines:**
+
+- Safety-first: all modes must still guarantee `total ≤ K` as a final safeguard.
+- When adding biologically “nicer” forms, prefer **vital-rate modification** (fecundity/survival multipliers) over
+  “culling”, and document exactly when in the step it is applied and to which rates.
+
+### Age-structured vs stage-structured scope
+
+**Decision:** Keep **age-structured** as the default/primary model through the 0.3.x “analysis workbench” phase; stage
+structure (Lefkovitch) is a deliberate 0.4.x-class capability (high priority, but not at the expense of credibility and
+workbench features).
+
+**Guidelines:**
+
+- Unify both under a common “state vector + transition operator” internal representation.
+- Do not start an individual-based engine until the matrix-based family is rock-solid and validated.

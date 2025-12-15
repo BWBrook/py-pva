@@ -16,6 +16,7 @@ Entries:
 - 2025-12-14_wp006-global-sensitivity-analysis-prcc.md
 - 2025-12-14_wp010-stage-structure-unify-internals.md
 - 2025-12-14_wp011-014-metapopulation-core.md
+- 2025-12-15_pi-policy-alignment.md
 - 2025-12-14_pi-round1-release-hardening.md
 - 2025-12-14_pi-round1-artefact-refresh.md
 - 2025-12-14_pi-review-zip-naming.md
