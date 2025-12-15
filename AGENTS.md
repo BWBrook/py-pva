@@ -75,6 +75,10 @@ Tests must include:
 
 ## 5. Artefact Review Cycle (mandatory)
 
+* When instructed ‘Follow the roadmap’, pick the first unchecked WP in docs/roadmap.mp, implement end‑to‑end, keep CI green, mark complete, log it, don’t ask questions unless blocked.
+* Reordering priorities requires justification in docs/decisions.md and docs/log/.
+* If queue empty, stop and report it needs more work promoted.
+
 For any meaningful change (new feature, refactor, release prep), you must run this cycle:
 
 1. **Build artefacts**

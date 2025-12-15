@@ -1,26 +1,46 @@
 # py-pva — Population Viability Analysis in Python
 
-py-pva is an offline-first, reproducible Population Viability Analysis (PVA) toolkit aimed at conservation practitioners and ecologists. The near-term goal is a robust **library + CLI** for extinction-risk screening and scenario exploration.
+py-pva is an offline-first, reproducible Population Viability Analysis (PVA) toolkit aimed at conservation
+practitioners and ecologists. The goal is a robust **library + CLI** for quasi-extinction risk screening, scenario
+exploration, and management action workflows.
 
 This project is intended to become an open-source, extensible alternative to proprietary PVA tools over time. Early versions focus on a reliable core workflow rather than feature parity.
 
 ## Status
 
-The `pypva` package is pip-installable and provides a practitioner-facing `pva` CLI.
-See `docs/roadmap.md` for current milestone scope (MVP → Beta).
+The `pypva` package is pip-installable from source and provides a practitioner-facing `pva` CLI.
+
+See:
+
+- `docs/roadmap.md` for milestone scope and prioritization
+- `docs/config_reference.md` for the current YAML schema
+- `docs/interpretation.md` for practitioner-facing output interpretation
 
 ## What it does (current core model)
 
-* Discrete-time, **age-structured, two-sex** population model
-* Demographic stochasticity (optional)
-* Environmental stochasticity (optional)
-* Catastrophes (optional)
-* Carrying capacity / density feedback (optional)
-* Replicate simulations and quasi-extinction metrics
-* Risk-over-time summaries (`risk_by_generation.csv`)
-* Scenario comparison workflow (`pva compare`)
-* Parameter sweeps (`pva sweep`)
-* Summary tables and basic plots
+Core simulation capabilities:
+
+* Discrete-time, **two-sex** matrix model with **age structure (Leslie-like)** and **stage structure (Lefkovitch-like)**
+* Single population and **metapopulation** (patches, dispersal, recolonization, patch-specific K)
+* Optional demographic stochasticity and environmental stochasticity (seeded)
+* Catastrophes (including correlated / regional events in metapop runs)
+* Habitat dynamics (time-varying `K`, optional patch enable/disable schedules)
+* Quasi-extinction metrics (structured thresholds + criterion semantics)
+
+Practitioner workflows (CLI):
+
+* `pva run`: deterministic run folder with standardized outputs + plots
+* `pva compare`: variance-reduced scenario comparisons (common random numbers by default)
+* `pva sweep`: 1D parameter sweeps with a single report folder
+* `pva gsa`: global sensitivity analysis (LHS + PRCC)
+* `pva report`: regenerate plots from an existing run folder (no re-simulation)
+
+Management actions (interventions):
+
+* Scheduled and trigger-based actions (`model.actions`)
+* Harvest (quota/proportional, selective by sex + class; patch targeting for metapop)
+* Supplementation (stocking/head-start cohorts)
+* Translocation / reintroduction (patch→patch moves, or external source releases)
 
 ## Quickstart (from source)
 
@@ -32,13 +52,19 @@ See `docs/roadmap.md` for current milestone scope (MVP → Beta).
    source .venv/bin/activate
    ```
 
-2. Run the canonical example config:
+2. Install from source (editable):
+
+   ```bash
+   uv pip install -e .
+   ```
+
+3. Run the canonical example config:
 
    ```bash
    pva run example_params.yaml --out results/example_run
    ```
 
-3. Validate or create configs:
+4. Validate or create configs:
 
    ```bash
    pva init --out my_config.yaml
@@ -46,14 +72,26 @@ See `docs/roadmap.md` for current milestone scope (MVP → Beta).
    pva run my_config.yaml --out results/my_run
    ```
 
-   If you have an older config from the early prototype (flat keys like `years`, `n_sim`), rewrite it into the
-   current schema with:
+   If you have an older config, rewrite it into the current schema with:
 
    ```bash
    pva migrate legacy.yaml --out migrated.yaml
    ```
 
-4. Run tests:
+5. Try analysis workflows:
+
+   ```bash
+   # Compare multiple scenarios into one report folder
+   pva compare example_params.yaml examples/actions_single.yaml --out results/compare_demo
+
+   # Sweep one parameter over a grid
+   pva sweep example_params.yaml --param model.population.carrying_capacity --values 100:500:100 --out results/sweep_demo
+
+   # Regenerate plots from an existing run folder
+   pva report results/example_run
+   ```
+
+6. Run tests:
 
    ```bash
    pytest -q
@@ -61,7 +99,14 @@ See `docs/roadmap.md` for current milestone scope (MVP → Beta).
 
 ## Reproducibility
 
-py-pva is designed to be deterministic given the same configuration and seed. Output folders will include run metadata (version, config hash, seed schedule) to support auditability.
+py-pva is designed to be deterministic given the same configuration and seed.
+
+Every `pva run` output folder includes run metadata to support auditability:
+
+* package version
+* config hash and normalized config (`config.normalized.yaml`)
+* seed schedule (per replicate)
+* Python/platform information
 
 ## License
 
