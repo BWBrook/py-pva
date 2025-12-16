@@ -100,3 +100,28 @@ Rationale:
 * the version tells the PI what milestone the bundle targets,
 * the git hash makes it easy to correlate the bundle with a specific commit,
 * the checksum makes it easy to confirm the file arrived intact.
+
+## 10. Reproducibility policy (what we actually guarantee)
+
+py-pva is deterministic by design, but “deterministic” needs to be stated precisely.
+
+### Guarantees
+
+- **Numeric artefacts are the source of truth.**
+  For a fixed *normalized config* (`config.normalized.yaml`) and base seed, the core numeric outputs written by
+  `pva run` (CSV/JSON/YAML) are expected to be reproducible.
+- **Plots are derived artefacts.**
+  We do *not* guarantee that PNG/PDF bytes are bit-identical across machines or matplotlib/font backends.
+  We guarantee that plots can be regenerated from the numeric exports and should be *visually/semantically equivalent*.
+- **Parallel replicates must not change results.**
+  `--workers` is an execution knob: with the same config+seed, `--workers 1` and `--workers N` must produce identical
+  *numeric* outputs when plots are disabled (`--no-plots`).
+
+### Cross-platform policy
+
+- We run a tiny cross-platform CLI smoke test (Linux/macOS/Windows) to ensure:
+  - the package installs,
+  - the CLI runs,
+  - a minimal `pva run` completes and writes the required artefacts.
+- CI smoke checks use **sanity ranges** for numeric summaries rather than assuming float-string identity across all OS
+  and dependency builds.

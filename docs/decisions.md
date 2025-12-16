@@ -657,3 +657,141 @@ CI policy:
 
 **Rationale:** This provides practical guardrails (the harness stays runnable and results are recorded) without flaky
 timing failures.
+
+## 2025-12-16 — Public API contract versioning (`__api_version__`)
+
+**Decision:** Treat the top-level `pypva` namespace as the stable public API surface and version it explicitly.
+
+Implementation:
+
+- Add `pypva.__api_version__ = 1` as the **public API contract version**.
+- Define the supported library surface via `pypva.__all__` and enforce it with a CI test.
+- Export the core types/exceptions/functions from the stable import path:
+  - `ConfigError`, `PVAConfig`, `PVAResult`, `RunMetadata`
+  - `load_config`, `validate_config`, `run`, `write_outputs`
+
+Compatibility policy:
+
+- Additive changes (new functions, new optional keyword parameters) are allowed in minor releases.
+- Breaking changes require an explicit decision record + changelog note, and a version bump consistent with SemVer.
+
+**Rationale:** At the current feature envelope size, accidental API drift is a major maintainability risk. An explicit
+API contract with a failing test makes changes deliberate, reviewable, and auditable for a 1.0 stabilization line.
+
+## 2025-12-16 — Config schema support window (v1..current)
+
+**Decision:** For the 1.0 stabilization line, py-pva supports configuration schema versions **1 through the current
+schema** (currently `10`) and will deterministically migrate older supported schemas forward.
+
+Guarantees (within the supported window):
+
+- deterministic migration (`pva migrate` output is reproducible),
+- idempotence for already-current configs,
+- explicit failure for configs declaring a schema newer than supported.
+
+Implementation:
+
+- Introduce `MIN_SUPPORTED_SCHEMA_VERSION` alongside `CURRENT_SCHEMA_VERSION`.
+- Add migration fixtures + tests for every supported legacy schema version.
+
+**Rationale:** Long-lived PVA studies often persist configs for years. A clear schema policy + test fixtures prevent
+silent drift and makes future schema changes deliberate and reviewable.
+
+## 2025-12-16 — Output contract versioning (`output_schema_version`)
+
+**Decision:** Treat run output folders as a versioned data product, separate from the config schema.
+
+Implementation:
+
+- Add `output_schema_version` to `run_metadata.json` (via `RunMetadata`), starting at **v1**.
+- Define a supported compatibility window for readers: **v0..v1**, where v0 is “legacy outputs” that predate explicit
+  versioning.
+- Make readers (`pva report`, `pva pdf`, `pva html`) robust to missing derived artefacts in v0 by regenerating tables
+  and plots from core exports.
+
+**Rationale:** Practitioners need to keep and re-report old run folders after upgrades. An explicit output contract
+turns output folders into a stable interface suitable for GUIs and long-lived studies.
+
+## 2025-12-16 — Stabilization modularization: thin public modules + internal impl
+
+**Decision:** During 1.0 stabilization, keep stable import paths (`pypva.config`, `pypva.simulation`, `pypva.cli`) but
+move the large implementations into clearly internal modules:
+
+- `pypva._config_impl`
+- `pypva._simulation_impl`
+- `pypva._cli_impl`
+
+The public modules become thin wrappers.
+
+**Rationale:** This reduces the maintenance risk of “novel-sized” modules by clarifying boundaries:
+public modules remain stable and small, while internal implementation can be refactored further without churn to
+import paths or entrypoints (`pva` → `pypva.cli:main`).
+
+## 2025-12-16 — Reproducibility policy: numeric artefacts vs plots (cross-platform)
+
+**Decision:** Treat CSV/JSON/YAML outputs as the reproducibility contract, and treat plots/reports as derived
+presentation artefacts.
+
+Policy:
+
+- Determinism is defined in terms of the **normalized config** (`config.normalized.yaml`) and base seed.
+- For fixed config+seed, core *numeric* outputs from `pva run` are expected to be reproducible. CI enforces strict
+  byte-identity for numeric outputs when plots are disabled (`--no-plots`).
+- Plot outputs (PNG/PDF) are **not** required to be byte-identical across machines (fonts/backends/metadata). They must
+  be regenerable from numeric exports and be visually/semantically consistent.
+- Parallel execution (`--workers`) must not change numeric results; worker count is treated as an execution setting.
+
+Implementation:
+
+- Add a tiny cross-platform `pva run` smoke in CI (Linux/macOS/Windows) that verifies the CLI can run and writes the
+  required artefacts, using sanity-range checks rather than strict float-string identity across OS wheels.
+
+**Rationale:** Scientific reproducibility should be defined around audit-ready numeric artefacts. PNG/PDF bytes are not
+a reliable contract across platforms, but the underlying tables/plots must remain reproducible and interpretable.
+
+## 2025-12-16 — Plugins v1: density multipliers via Python entry points
+
+**Decision:** Introduce a minimal plugin/extension mechanism for *density-dependence multiplier functions* using Python
+entry points.
+
+Interface:
+
+- Plugins register callables under entry-point group: `pypva.density_multipliers`.
+- Each plugin provides a function:
+  - `fn(ratio: float, alpha: float, theta: float) -> float`
+  - returns a finite multiplier in **[0, 1]** (enforced at runtime).
+- Users reference the plugin by name via:
+  - `model.population.density_dependence.kind: <entry-point-name>`
+
+Policy:
+
+- Built-in kinds remain validated strictly.
+- Unknown kinds fail fast at config validation with a clear error.
+- Plugin load failures are surfaced as configuration errors (no stack traces in the CLI).
+- Security stance is explicit: plugins are arbitrary code execution; install only trusted plugins.
+
+**Rationale:** This provides a concrete “platform” extension point without exploding the stable schema or forcing core
+PRs for every new density function. Density multipliers are a contained interface and a common customization request.
+
+## 2025-12-16 — Release engineering policy for 1.0 (changelog + version path)
+
+**Decision:** Adopt a simple, auditable release process using PEP 440 pre-releases and a disciplined changelog layout.
+
+Version policy:
+
+- Development work may use `.devN` versions (e.g., `0.3.0.dev2`).
+- Release candidates use `rcN` (e.g., `1.0.0rc1`).
+- Final releases use plain SemVer versions (e.g., `1.0.0`).
+
+Changelog policy:
+
+- `CHANGELOG.md` keeps a rolling top `## Unreleased` section for *future* work.
+- When cutting a release candidate or release, move the relevant bullets into a dated release section
+  (`## <version> — YYYY-MM-DD`).
+
+Tooling:
+
+- Add `scripts/set_version.py` to bump `pyproject.toml` and `src/pypva/_version.py` together to avoid version skew.
+
+**Rationale:** A 1.0 tag should be defensible with a clear audit trail: which version contained which changes, and an
+easy-to-follow, low-drama release ceremony.

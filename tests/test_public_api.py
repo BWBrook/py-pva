@@ -68,5 +68,6 @@ def test_public_api_smoke(tmp_path) -> None:
         assert (out_dir / filename).exists()
 
     meta = json.loads((out_dir / "run_metadata.json").read_text(encoding="utf-8"))
+    assert int(meta.get("output_schema_version", 0)) >= 1
     assert meta["config_hash"] == result.metadata.config_hash
     assert int(meta["base_seed"]) == int(result.metadata.base_seed)

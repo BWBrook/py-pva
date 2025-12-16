@@ -8,6 +8,11 @@ import numpy as np
 import pandas as pd
 
 from ..config import QuasiExtinctionConfig
+from ..output_contract import (
+    CURRENT_OUTPUT_SCHEMA_VERSION,
+    MIN_SUPPORTED_OUTPUT_SCHEMA_VERSION,
+    required_run_files,
+)
 from ..quasi_extinction import quasi_extinction_from_summary
 from ..result import PVAResult, RunMetadata
 
@@ -206,16 +211,34 @@ def read_run_outputs(run_dir: str | Path) -> PVAResult:
     meta_path = run_dir / "run_metadata.json"
     summary_path = run_dir / "summary.json"
     trajectories_path = run_dir / "trajectories.csv"
-    risk_path = run_dir / "risk_by_generation.csv"
-
-    for p in [meta_path, summary_path, trajectories_path, risk_path]:
-        if not p.exists():
-            raise ValueError(f"Missing required run artefact: {p.name} (in {run_dir})")
+    if not meta_path.exists():
+        raise ValueError(f"Missing required run artefact: {meta_path.name} (in {run_dir})")
 
     meta_raw = _read_json(meta_path)
     if not isinstance(meta_raw, dict):
         raise ValueError("run_metadata.json: expected a JSON object")
     metadata = RunMetadata.from_dict(meta_raw)
+
+    output_schema_version = int(metadata.output_schema_version)
+    if output_schema_version < MIN_SUPPORTED_OUTPUT_SCHEMA_VERSION:
+        raise ValueError(
+            "Unsupported output schema version (too old): "
+            f"{output_schema_version} (supported >= {MIN_SUPPORTED_OUTPUT_SCHEMA_VERSION})"
+        )
+    if output_schema_version > CURRENT_OUTPUT_SCHEMA_VERSION:
+        raise ValueError(
+            "Unsupported output schema version (too new): "
+            f"{output_schema_version} (supported <= {CURRENT_OUTPUT_SCHEMA_VERSION})"
+        )
+
+    for name in required_run_files(output_schema_version):
+        p = run_dir / name
+        if not p.exists():
+            raise ValueError(
+                f"Missing required run artefact: {name} (in {run_dir}). "
+                "If this is an older output folder, re-run `pva report` / `pva pdf` / `pva html` "
+                "to regenerate derived artefacts, or re-run the simulation with a newer py-pva."
+            )
 
     summary_raw = _read_json(summary_path)
     if not isinstance(summary_raw, dict):

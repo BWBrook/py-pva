@@ -72,6 +72,7 @@ def test_cli_init_validate_run(tmp_path, capsys) -> None:
     meta = json.loads((out_dir / "run_metadata.json").read_text(encoding="utf-8"))
     for key in [
         "package_version",
+        "output_schema_version",
         "config_hash",
         "base_seed",
         "replicate_seeds",
@@ -513,6 +514,131 @@ def test_cli_report_regenerates_plots_from_run_folder(tmp_path) -> None:
     assert (plots_dir / "trajectories.png").exists()
     assert (plots_dir / "extinction_hist.png").exists()
     assert (plots_dir / "risk_over_time.png").exists()
+
+
+def test_cli_report_regenerates_compare_plots(tmp_path) -> None:
+    cfg_a = tmp_path / "a.yaml"
+    cfg_b = tmp_path / "b.yaml"
+    _write_small_config(cfg_a)
+    raw = yaml.safe_load(cfg_a.read_text(encoding="utf-8"))
+    assert isinstance(raw, dict)
+
+    # Make the configs differ slightly so compare produces 2 scenarios.
+    raw_b = dict(raw)
+    raw_b["model"]["population"]["initial_females"][0] = (
+        int(raw_b["model"]["population"]["initial_females"][0]) + 1
+    )
+    cfg_b.write_text(yaml.safe_dump(raw_b, sort_keys=True), encoding="utf-8")
+
+    compare_dir = tmp_path / "compare_out"
+    cli.main(["compare", str(cfg_a), str(cfg_b), "--out", str(compare_dir), "--no-plots"])
+    assert not (compare_dir / "plots").exists()
+
+    cli.main(["report", str(compare_dir)])
+    assert (compare_dir / "plots" / "risk_over_time.png").exists()
+    assert (compare_dir / "report_metadata.json").exists()
+
+
+def test_cli_report_regenerates_sweep_plots(tmp_path) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+
+    # Keep it tiny; sweep runs multiple simulations.
+    loaded = load_config(cfg_path)
+    loaded = dataclasses.replace(
+        loaded,
+        simulation=dataclasses.replace(
+            loaded.simulation, time_steps=1, replicates=2, demo_noise=False, env_noise=False
+        ),
+    )
+    cfg_path.write_text(loaded.normalized_yaml(), encoding="utf-8")
+
+    out_dir = tmp_path / "sweep_out"
+    cli.main(
+        [
+            "sweep",
+            str(cfg_path),
+            "--out",
+            str(out_dir),
+            "--param",
+            "simulation.quasi_extinction.total",
+            "--values",
+            "0:4",
+            "--no-plots",
+        ]
+    )
+    assert not (out_dir / "plots").exists()
+
+    cli.main(["report", str(out_dir)])
+    assert (out_dir / "plots" / "quasi_extinction_probability_vs_param.png").exists()
+    assert (out_dir / "report_metadata.json").exists()
+
+
+def test_cli_report_regenerates_gsa_plots(tmp_path) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    cfg = {
+        "simulation": {
+            "time_steps": 1,
+            "replicates": 1,
+            "q_threshold": 15,
+            "demo_noise": False,
+            "env_noise": False,
+            "seed": 123,
+        },
+        "model": {
+            "vital_rates": {
+                "female_survival": [1.0],
+                "male_survival": [1.0],
+                "female_fertility": [0.0],
+                "male_fertility": [0.0],
+                "env_sd_survival": 0.0,
+                "env_sd_fertility": 0.0,
+            },
+            "population": {
+                "initial_females": [10],
+                "initial_males": [10],
+                "carrying_capacity": None,
+                "density_dependence": "posthoc_cap",
+                "reproduction_age": 0,
+                "male_birth_prop": 0.5,
+            },
+            "catastrophe": {"probability": 0.0, "mortality_rate": 0.0},
+        },
+        "outputs": {"make_plots": False},
+    }
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+    spec_path = tmp_path / "gsa_spec.yaml"
+    spec = {
+        "method": "prcc",
+        "samples": 6,
+        "metric": "quasi_extinction_probability",
+        "parameters": [
+            {
+                "path": "model.vital_rates.female_survival[0]",
+                "dist": "uniform",
+                "low": 0.4,
+                "high": 1.0,
+                "dtype": "float",
+            },
+            {
+                "path": "model.vital_rates.male_survival[0]",
+                "dist": "uniform",
+                "low": 0.4,
+                "high": 1.0,
+                "dtype": "float",
+            },
+        ],
+    }
+    spec_path.write_text(yaml.safe_dump(spec, sort_keys=True), encoding="utf-8")
+
+    out_dir = tmp_path / "gsa_out"
+    cli.main(["gsa", str(cfg_path), "--spec", str(spec_path), "--out", str(out_dir), "--no-plots"])
+    assert not (out_dir / "plots").exists()
+
+    cli.main(["report", str(out_dir)])
+    assert (out_dir / "plots" / "prcc_bar.png").exists()
+    assert (out_dir / "report_metadata.json").exists()
 
 
 def test_cli_report_regenerates_metapopulation_plots(tmp_path) -> None:

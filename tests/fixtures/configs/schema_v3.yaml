@@ -1,0 +1,40 @@
+schema_version: 3
+
+simulation:
+  time_steps: 3
+  replicates: 2
+  q_threshold: 7
+  demo_noise: false
+  env_noise: false
+  seed: 123
+
+model:
+  structure:
+    kind: age
+  vital_rates:
+    female_survival: [1.0, 1.0]
+    male_survival: [1.0, 1.0]
+    female_fertility: [0.0, 0.0]
+    male_fertility: [0.0, 0.0]
+    env_sd_survival: 0.0
+    env_sd_fertility: 0.0
+  population:
+    initial_females: [10, 0]
+    initial_males: [10, 0]
+    carrying_capacity: null
+    density_dependence: posthoc_cap
+    reproduction_age: 1
+    male_birth_prop: 0.5
+  catastrophe:
+    probability: 0.0
+    mortality_rate: 0.0
+
+outputs:
+  make_plots: false
+
+uncertainty:
+  enabled: false
+  survival_multiplier: {dist: normal, sd: 0.12}
+  fertility_multiplier: {dist: normal, sd: 0.34}
+  carrying_capacity_multiplier: {dist: fixed, value: 1.0}
+

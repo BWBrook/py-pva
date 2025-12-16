@@ -14,6 +14,8 @@ nav:
   - Architecture: architecture.md
   - Validation: validation.md
   - Performance: performance.md
+  - Output Contract: output_contract.md
+  - Plugins: plugins.md
   - Workflow: workflow.md
   - Roadmap: roadmap.md
   - Decisions: decisions.md

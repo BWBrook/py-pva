@@ -7,6 +7,13 @@ breaking changes as the API stabilizes).
 
 ## Unreleased
 
+This section is a rolling “next release” buffer.
+
+Add entries here as changes land on `main`. When cutting a release candidate or release, move the relevant bullets into
+the dated release section.
+
+## 1.0.0rc1 — Unreleased (planned)
+
 ### Added
 
 - New CLI workflow `pva sweep` for one-parameter grid sweeps, producing:

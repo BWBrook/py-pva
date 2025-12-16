@@ -14,6 +14,7 @@ from ._version import __version__
 from .api import run
 from .config import PVAConfig, from_dict
 from .config_path import set_by_path
+from .output_contract import CURRENT_OUTPUT_SCHEMA_VERSION
 
 
 class GSASpecError(ValueError):
@@ -288,6 +289,7 @@ def run_gsa(
 
     meta: dict[str, Any] = {
         "package_version": __version__,
+        "output_schema_version": int(CURRENT_OUTPUT_SCHEMA_VERSION),
         "method": spec.method,
         "metric": spec.metric,
         "samples": n,

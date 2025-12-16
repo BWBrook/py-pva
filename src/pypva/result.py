@@ -8,10 +8,13 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from .output_contract import CURRENT_OUTPUT_SCHEMA_VERSION
+
 
 @dataclass(frozen=True, slots=True)
 class RunMetadata:
     schema_version: int
+    output_schema_version: int
     package_version: str
     config_hash: str
     base_seed: int
@@ -24,6 +27,7 @@ class RunMetadata:
     def to_dict(self) -> dict[str, Any]:
         return {
             "schema_version": self.schema_version,
+            "output_schema_version": self.output_schema_version,
             "package_version": self.package_version,
             "config_hash": self.config_hash,
             "base_seed": self.base_seed,
@@ -45,8 +49,15 @@ class RunMetadata:
         if not isinstance(seeds_raw, list):
             raise ValueError("run_metadata.json: replicate_seeds must be a list")
 
+        output_schema_version_raw = payload.get("output_schema_version", 0)
+        try:
+            output_schema_version = int(output_schema_version_raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("run_metadata.json: output_schema_version must be an integer") from exc
+
         return RunMetadata(
             schema_version=int(_req("schema_version")),
+            output_schema_version=output_schema_version,
             package_version=str(_req("package_version")),
             config_hash=str(_req("config_hash")),
             base_seed=int(_req("base_seed")),
@@ -80,9 +91,11 @@ class PVAResult:
         config_hash: str,
         base_seed: int,
         replicate_seeds: list[int],
+        output_schema_version: int = CURRENT_OUTPUT_SCHEMA_VERSION,
     ) -> RunMetadata:
         return RunMetadata(
             schema_version=int(schema_version),
+            output_schema_version=int(output_schema_version),
             package_version=package_version,
             config_hash=config_hash,
             base_seed=base_seed,

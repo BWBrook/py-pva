@@ -43,3 +43,7 @@ Current example configs:
   - Interpretation: this is not a run config; it is an example dataset for offline estimation helpers.
 - `data/mark_recapture_toy.csv` — toy capture-history dataset for `pva fit mark-recapture`.
   - Interpretation: this is not a run config; it is an example dataset for offline estimation helpers.
+
+Other example material:
+
+- `plugins/` — small example plugin code demonstrating extension points (see `docs/plugins.md`).

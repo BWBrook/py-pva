@@ -1,48 +1,80 @@
-# Release checklist
+# Release checklist (1.0 stabilization line)
 
-This checklist defines what must be true before tagging a release (e.g., `v0.1.0`).
+This checklist defines what must be true before tagging a release candidate (e.g., `v1.0.0rc1`) or a final release
+(e.g., `v1.0.0`).
 
-## 1. Quality gates
+## 1) Decide the release type
 
-* Linting/formatting pass (ruff)
-* Type checks pass (mypy)
-* Test suite passes (pytest)
-* CI is green on supported Python versions (at minimum Python 3.12)
+- Release candidate: `X.Y.ZrcN` (e.g., `1.0.0rc1`)
+- Final release: `X.Y.Z` (e.g., `1.0.0`)
 
-## 2. Packaging
+## 2) Versioning + changelog discipline
 
-* Wheel and sdist build successfully
-* `pip install` from the wheel works in a clean environment
-* The CLI entrypoint works from an installed environment (`pva --help`)
+- Bump version in:
+  - `pyproject.toml`
+  - `src/pypva/_version.py`
+  (helper: `python scripts/set_version.py <version>`)
+- Update `CHANGELOG.md`:
+  - ensure the top `## Unreleased` section contains only *future* work
+  - add a dated release section: `## <version> — YYYY-MM-DD`
+  - include any breaking changes and migration notes
 
-## 3. Reproducibility
+## 3) Quality gates (must pass)
 
-* Canonical example run is reproducible with a fixed seed
-* Output folder contains:
+Run:
 
-  * normalized config
-  * run metadata (including version and config hash)
-  * summary + trajectories exports
-  * risk-by-generation export
-  * plots (if enabled)
+- `uv run ruff format --check .`
+- `uv run ruff check .`
+- `uv run mypy`
+- `uv run pytest -q`
+- `uv run mkdocs build --strict`
 
-## 4. Documentation
+CI must be green (Linux/macOS/Windows install+smoke; Ubuntu quality gates).
 
-* README quickstart is accurate and tested
-* Docs site builds successfully
-* Config reference is complete for all supported fields
-* Interpretation guidance exists for key outputs (quasi-extinction probability, quasi-extinction threshold, time-to-quasi-extinction)
+## 4) Build artefacts (must succeed)
 
-## 5. Versioning + changelog
+- `uv run python -m build` (wheel + sdist under `dist/`)
 
-* Version number updated following semantic versioning
-* CHANGELOG updated with:
+Installability smoke (clean env):
 
-  * Added / Changed / Fixed
-  * any breaking changes and migration notes
-* Tag name matches version (`vX.Y.Z`)
+- create a clean virtualenv and `pip install dist/<wheel>`
+- verify:
+  - `python -c "import pypva; print(pypva.__version__)"`
+  - `pva --help`
 
-## 6. Final artefact review
+## 5) Artefact Review Cycle (mandatory)
 
-* Artefact Review Cycle completed for this release candidate
-* `docs/decisions.md` and `docs/log/` reflect the final state
+Produce and inspect:
+
+- Docs site build output (`site/`)
+- At least one canonical run folder under `artefacts/`:
+  - numeric artefacts contain no NaNs/negative counts
+  - key plots/tables are interpretable
+  - fixed seed + fixed config reproduces numeric outputs
+- Manager workflow smoke (end-to-end):
+  - `pva init` → `pva run` → `pva report` → `pva pdf` + `pva html`
+  - `pva compare` → `pva report` → `pva pdf` + `pva html`
+
+Record interpretation notes in a new entry under `docs/log/` (3–7 bullets).
+
+Helper scripts (recommended):
+
+- `uv run python scripts/run_example_library.py --out artefacts/example_library_run --overwrite`
+- `uv run python scripts/run_manager_workflow_smoke.py --out artefacts/wp097_manager_workflow --overwrite`
+
+## 6) Docs publish recipe (if publishing docs)
+
+py-pva is offline-first at runtime, but publishing docs is optional and network-dependent.
+
+- local build: `uv run mkdocs build --strict`
+- GitHub Pages (if configured): `uv run mkdocs gh-deploy --force`
+  - verify the published site matches `site/`
+
+## 7) Tagging and pushing
+
+- Ensure the working tree is clean.
+- Create a signed (or annotated) tag:
+  - `git tag -a v<version> -m "v<version>"`
+- Push commits and tags:
+  - `git push`
+  - `git push --tags`

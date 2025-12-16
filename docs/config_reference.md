@@ -78,8 +78,20 @@ observation:
 Notes:
 
 - The current schema is `10`.
-- Schema `1`–`9` configs are still accepted and will be migrated to schema `10`
+- Supported window (1.0 stabilization policy): **schema `1`–`10`**.
+  Older schemas (if any) are rejected.
+- Schema `1`–`9` configs are accepted and will be migrated to schema `10`
   during loading and by `pva migrate`.
+
+### Migration guarantees (within the supported window)
+
+Within the supported schema window:
+
+- Migration is **deterministic**: given the same input config file, `pva migrate` produces the same output.
+- Migration is **idempotent**: migrating an already-current config yields no semantic change (and typically identical
+  normalized YAML).
+- Migration preserves documented semantics; if a migration ever implies a semantic change, it must be called out in
+  release notes and `docs/decisions.md`.
 
 To rewrite an older config into the current schema (including filling default sections/fields), use:
 
@@ -459,6 +471,8 @@ Allowed values:
 - `beverton_holt` — multiplier `m = 1 / (1 + alpha * (N/K)^theta)`
 - `ricker` — multiplier `m = exp(-alpha * (N/K)^theta)`
 - `theta_logistic` — multiplier `m = max(0, 1 - (N/K)^theta)`
+- plugin-provided kinds — additional multiplier functions can be provided by installed plugins
+  (entry-point group `pypva.density_multipliers`; see `docs/plugins.md`)
 
 Notes:
 

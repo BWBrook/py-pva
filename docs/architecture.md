@@ -18,17 +18,21 @@ At a high level:
 * `pypva/`
 
   * `api.py` — library entrypoints (`load_config`, `run`, `write_outputs`)
-  * `cli.py` — `pva` CLI (argparse)
-  * `config.py` — schema, defaults, validation, YAML IO + schema migration
+  * `cli.py` — `pva` CLI public module (thin wrapper)
+  * `_cli_impl.py` — CLI implementation (argparse + command handlers)
+  * `config.py` — config public module (thin wrapper)
+  * `_config_impl.py` — config implementation: schema, defaults, validation, YAML IO + schema migration
   * `config_path.py` — safe dotted-path updates (sweep/gsa)
   * `result.py` — `PVAResult` types + run metadata (no I/O)
-  * `simulation.py` — simulation runner (single-pop and metapop), seed schedule, action integration
+  * `simulation.py` — simulation public module (thin wrapper)
+  * `_simulation_impl.py` — simulation runner implementation (single-pop and metapop), seed schedule, actions, parallel
   * `metrics.py` — risk/summary tables exported by CLI workflows
   * `reporting.py` — plotting and report generation (PNG outputs)
   * `quasi_extinction.py` — quasi-extinction criterion helpers (used consistently across outputs)
   * `uncertainty.py` — parameter uncertainty (epistemic) sampling, separate from process noise
   * `gsa.py` — global sensitivity analysis workflow helpers (LHS + PRCC)
   * `actions.py` — management actions framework (harvest/supplementation/translocation)
+  * `output_contract.py` — versioned output-folder contract (separate from config schema)
   * `io/` — reading/writing standard run folders
 
   * `model/`

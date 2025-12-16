@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..config import AlleeEffectConfig, DensityDependenceConfig, QuasiExtinctionConfig
+from ..plugins import PluginError, get_density_multiplier
 from .catastrophe import Catastrophe
 from .sampling import deterministic_multinomial
 from .vital_rates import VitalRates
@@ -64,7 +65,7 @@ class Population:
         cap = self.carrying_capacity
 
         dd = self.density_dependence
-        if cap is not None and dd.kind in {"beverton_holt", "ricker", "theta_logistic"}:
+        if cap is not None and dd.kind not in {"posthoc_cap", "births_cap"}:
             ratio = float(total_now) / float(cap) if cap > 0 else 0.0
             ratio = max(0.0, ratio)
 
@@ -72,9 +73,26 @@ class Population:
                 m = 1.0 / (1.0 + float(dd.alpha) * (ratio ** float(dd.theta)))
             elif dd.kind == "ricker":
                 m = float(np.exp(-float(dd.alpha) * (ratio ** float(dd.theta))))
-            else:
+            elif dd.kind == "theta_logistic":
                 # theta-logistic-like: multiplier declines to 0 at N/K >= 1.
                 m = max(0.0, 1.0 - (ratio ** float(dd.theta)))
+            else:
+                try:
+                    fn = get_density_multiplier(dd.kind)
+                except PluginError as exc:
+                    raise ValueError(str(exc)) from None
+                if fn is None:
+                    raise ValueError(
+                        f"Unknown density_dependence kind: {dd.kind!r} "
+                        "(not built-in and no plugin found)."
+                    )
+                m = fn(ratio=ratio, alpha=float(dd.alpha), theta=float(dd.theta))
+
+            m = float(m)
+            if not np.isfinite(m) or not (0.0 <= m <= 1.0):
+                raise ValueError(
+                    f"density_dependence multiplier must be a finite float in [0,1] (got {m})"
+                )
 
             if dd.apply_to in {"survival", "both"}:
                 idxs = (

@@ -1,0 +1,16 @@
+{
+  "replicates": 1,
+  "quasi_extinct": 0,
+  "quasi_extinction_probability": 0.0,
+  "mean_time_to_quasi_extinction": "NaN",
+  "median_time_to_quasi_extinction": "NaN",
+  "quasi_extinction": {
+    "criterion": "any",
+    "total": 7,
+    "female": null,
+    "male": null
+  },
+  "time_step_unit": "years",
+  "time_step_length": 1.0
+}
+

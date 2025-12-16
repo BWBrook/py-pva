@@ -1,6 +1,6 @@
 # Engineering log index
 
-Last updated: 2025-12-15
+Last updated: 2025-12-16
 
 Entries:
 - 2025-12-14_beta-foundation-scenarios-and-risk.md
@@ -29,3 +29,11 @@ Entries:
 - 2025-12-15_wp060-062_data-and-estimation-helpers.md
 - 2025-12-15_wp070-072_reporting-and-examples.md
 - 2025-12-15_wp080-081_parallel-workers-and-benchmarks.md
+- 2025-12-16_wp090-public-api-contract.md
+- 2025-12-16_wp091-config-schema-policy-and-tests.md
+- 2025-12-16_wp092-output-contract-v1-and-readers.md
+- 2025-12-16_wp093-modularization.md
+- 2025-12-16_wp094-reproducibility-policy-and-ci-smoke.md
+- 2025-12-16_wp095-plugins-density-multipliers.md
+- 2025-12-16_wp096-release-engineering.md
+- 2025-12-16_wp097-rc-stabilization-pass.md

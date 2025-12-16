@@ -24,8 +24,9 @@ Key reproducibility policy:
 Notes:
 
 - `--workers` is an **execution setting** (it is not included in the config hash).
-- For strict byte identity tests, run with `--no-plots` to avoid plot files (which may embed non-deterministic metadata
-  depending on the backend).
+- For strict byte identity tests, run with `--no-plots` to avoid plot files:
+  - plots are *derived artefacts* and are not guaranteed to be bit-identical across machines (fonts/backends/metadata),
+  - numeric exports (CSV/JSON/YAML) are the reproducibility source of truth.
 
 ## Benchmark harness
 
@@ -59,4 +60,3 @@ CI focuses on correctness and determinism:
 
 Performance itself is tracked via the benchmark harness and engineering logs, rather than a hard CI runtime threshold
 (CI hardware is too variable for stable timing gates).
-

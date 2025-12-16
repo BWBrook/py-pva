@@ -1,0 +1,25 @@
+schema_version: 6
+simulation:
+  time_steps: 3
+  replicates: 1
+  q_threshold: 7
+  demo_noise: false
+  env_noise: false
+  seed: 123
+model:
+  vital_rates:
+    female_survival: [1.0, 1.0]
+    male_survival: [1.0, 1.0]
+    female_fertility: [0.0, 0.0]
+    male_fertility: [0.0, 0.0]
+    env_sd_survival: 0.0
+    env_sd_fertility: 0.0
+  population:
+    initial_females: [10, 0]
+    initial_males: [10, 0]
+    carrying_capacity: null
+    reproduction_age: 1
+    male_birth_prop: 0.5
+outputs:
+  make_plots: false
+
