@@ -11,12 +11,14 @@ from .config import (
     ActionTriggerConfig,
     GeneticsSourceConfig,
     HarvestActionConfig,
+    PluginActionConfig,
     SupplementationActionConfig,
     TranslocationActionConfig,
 )
 from .genetics import GeneticsState
 from .model.population import Population
 from .model.sampling import deterministic_multinomial
+from .plugins import PluginError, get_management_action
 
 
 def _compare(op: str, left: float, right: float) -> bool:
@@ -178,6 +180,60 @@ def _to_json_array(arr: np.ndarray | None) -> str:
     return json.dumps([int(x) for x in arr.tolist()], separators=(",", ":"), ensure_ascii=False)
 
 
+def _coerce_class_array(value: object) -> str:
+    if value is None:
+        return "[]"
+    if isinstance(value, str):
+        return value
+    if isinstance(value, np.ndarray):
+        return _to_json_array(value.astype(int, copy=False))
+    if isinstance(value, list):
+        try:
+            ints = [int(x) for x in value]
+        except (TypeError, ValueError):
+            return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+        return json.dumps(ints, separators=(",", ":"), ensure_ascii=False)
+    return str(value)
+
+
+def _normalize_plugin_action_events(
+    raw: object,
+    *,
+    replicate: int,
+    time_step: int,
+    action: PluginActionConfig,
+) -> list[dict[str, Any]]:
+    if raw is None:
+        return []
+    events: list[dict[str, Any]] = []
+    if isinstance(raw, dict):
+        raw = [raw]
+    if not isinstance(raw, list):
+        raise ValueError(
+            f"Action plugin {action.kind!r} must return a list of event dicts "
+            f"(got {type(raw).__name__})"
+        )
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError(
+                f"Action plugin {action.kind!r} returned a non-dict event "
+                f"(got {type(item).__name__})"
+            )
+        ev = dict(item)
+        ev.setdefault("replicate", int(replicate))
+        ev.setdefault("time_step", int(time_step))
+        ev.setdefault("action_id", str(action.id))
+        ev.setdefault("kind", str(action.kind))
+        ev.setdefault("patch", "")
+        ev.setdefault("from_patch", "")
+        ev.setdefault("to_patch", "")
+        ev["female_by_class"] = _coerce_class_array(ev.get("female_by_class", "[]"))
+        ev["male_by_class"] = _coerce_class_array(ev.get("male_by_class", "[]"))
+        ev.setdefault("note", "")
+        events.append(ev)
+    return events
+
+
 @dataclass(slots=True)
 class ActionRunner:
     actions: list[ActionConfig]
@@ -289,7 +345,41 @@ class ActionRunner:
                     }
                 )
             else:
-                raise ValueError(f"Action kind not supported for single-pop: {a.kind!r}")
+                if not isinstance(a, PluginActionConfig):
+                    raise ValueError(f"Action kind not supported for single-pop: {a.kind!r}")
+
+                try:
+                    fn = get_management_action(a.kind)
+                except PluginError as exc:
+                    raise ValueError(str(exc)) from None
+                if fn is None:
+                    raise ValueError(
+                        f"Unknown management action kind: {a.kind!r} "
+                        "(not built-in and no plugin found)."
+                    )
+
+                target_patches = None
+                plugin_events = fn(
+                    action_id=str(a.id),
+                    action_kind=str(a.kind),
+                    params=dict(a.params),
+                    replicate=int(replicate),
+                    time_step=int(time_step),
+                    rng=rng,
+                    demo_noise=bool(demo_noise),
+                    pop=pop,
+                    pops=None,
+                    enabled=None,
+                    patch_index=None,
+                    target_patches=target_patches,
+                    genetics=genetics,
+                    external_source=external_source,
+                )
+                events.extend(
+                    _normalize_plugin_action_events(
+                        plugin_events, replicate=replicate, time_step=time_step, action=a
+                    )
+                )
 
             self.applied_counts[a.id] = count + 1
 
@@ -490,7 +580,42 @@ class ActionRunner:
                         }
                     )
             else:  # pragma: no cover
-                raise ValueError(f"Unsupported action type: {type(a).__name__}")
+                if not isinstance(a, PluginActionConfig):
+                    raise ValueError(f"Unsupported action type: {type(a).__name__}")
+
+                try:
+                    fn = get_management_action(a.kind)
+                except PluginError as exc:
+                    raise ValueError(str(exc)) from None
+                if fn is None:
+                    raise ValueError(
+                        f"Unknown management action kind: {a.kind!r} "
+                        "(not built-in and no plugin found)."
+                    )
+
+                patch_names = list(self.patch_index)
+                target_patches = patch_names if a.patches is None else list(a.patches)
+                plugin_events = fn(
+                    action_id=str(a.id),
+                    action_kind=str(a.kind),
+                    params=dict(a.params),
+                    replicate=int(replicate),
+                    time_step=int(time_step),
+                    rng=rng,
+                    demo_noise=bool(demo_noise),
+                    pop=None,
+                    pops=pops,
+                    enabled=enabled,
+                    patch_index=self.patch_index,
+                    target_patches=target_patches,
+                    genetics=genetics,
+                    external_source=external_source,
+                )
+                events.extend(
+                    _normalize_plugin_action_events(
+                        plugin_events, replicate=replicate, time_step=time_step, action=a
+                    )
+                )
 
             self.applied_counts[a.id] = count + 1
 

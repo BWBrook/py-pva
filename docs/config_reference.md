@@ -29,7 +29,7 @@ A config is a YAML mapping with these top-level keys:
 Example:
 
 ```yaml
-schema_version: 10
+schema_version: 11
 
 simulation:
   time_steps: 100
@@ -77,10 +77,10 @@ observation:
 
 Notes:
 
-- The current schema is `10`.
-- Supported window (1.0 stabilization policy): **schema `1`–`10`**.
+- The current schema is `11`.
+- Supported window (1.0 stabilization policy): **schema `1`–`11`**.
   Older schemas (if any) are rejected.
-- Schema `1`–`9` configs are accepted and will be migrated to schema `10`
+- Schema `1`–`10` configs are accepted and will be migrated to schema `11`
   during loading and by `pva migrate`.
 
 ### Migration guarantees (within the supported window)
@@ -682,6 +682,10 @@ Top-level field:
 Each event mapping has:
 
 - `id` (str, required): unique identifier (used in logs/outputs)
+- `kind` (str, default: `standard`): catastrophe effect type
+  - `standard`: built-in “multipliers + mortality” effect (uses the fields below)
+  - otherwise: treated as a plugin catastrophe type (see `docs/plugins.md`)
+- `params` (mapping, optional): plugin parameters (only valid when `kind != standard`)
 - `probability` (float, required): per-time-step probability of starting the event when it is not already active
 - `duration` (mapping, default: `{dist: fixed, value: 1}`): positive integer duration distribution
   - `dist`: `fixed|geometric|uniform_int`
@@ -732,14 +736,16 @@ Actions can be **scheduled** (apply at a specific time step) or **triggered** (a
 Each action mapping has:
 
 - `kind` (str, required): one of:
-  - `harvest`
-  - `supplementation`
-  - `translocation`
+  - built-ins: `harvest`, `supplementation`, `translocation`
+  - or a plugin action kind (see `docs/plugins.md`, entry-point group `pypva.management_actions`)
 - `id` (str, required): unique within the config (used in logs/outputs)
 - exactly one of:
   - `at_time_step` (int, `>= 0`): apply at this time step
   - `trigger` (mapping): apply when a trigger condition is met (see below)
 - `max_applications` (int, default: 1): maximum number of times this action can apply per replicate
+- `patches` (list[str] | null, optional): metapop only; supported by `harvest`/`supplementation` and also available for
+  plugin actions as a target filter
+- `params` (mapping, optional): plugin parameters (only valid for plugin action kinds)
 
 Action ordering and timing:
 

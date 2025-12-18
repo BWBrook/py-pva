@@ -24,7 +24,7 @@ class ConfigError(ValueError):
     """Raised when a configuration file is invalid."""
 
 
-CURRENT_SCHEMA_VERSION = 10
+CURRENT_SCHEMA_VERSION = 11
 # 1.0 policy: accept and migrate configs as far back as v1.
 # If this changes, bump the policy in docs/config_reference.md and add migration tests.
 MIN_SUPPORTED_SCHEMA_VERSION = 1
@@ -735,11 +735,13 @@ class DurationDistributionConfig:
 class CatastropheEventConfig:
     id: str
     probability: float
+    kind: str = "standard"
     duration: DurationDistributionConfig = dataclasses.field(
         default_factory=DurationDistributionConfig
     )
     scope: str = "global"  # global|regional|local
     patches: list[str] | None = None  # required when scope=regional
+    params: dict[str, Any] = dataclasses.field(default_factory=dict)
 
     # Effects (multiplicative vital-rate modifiers and/or additive mortality).
     survival_multiplier: float = 1.0
@@ -749,12 +751,32 @@ class CatastropheEventConfig:
 
     def validate(self, *, context: str, available_patches: set[str] | None) -> None:
         _require(str(self.id).strip() != "", f"{context}: id must be non-empty")
+        _require(str(self.kind).strip() != "", f"{context}: kind must be non-empty")
         _require(0.0 <= float(self.probability) <= 1.0, f"{context}: probability must be in [0, 1]")
         _require(
             self.scope in {"global", "regional", "local"},
             f"{context}: scope must be global|regional|local",
         )
         self.duration.validate(context=f"{context}.duration")
+
+        if self.kind != "standard":
+            from .plugins import PluginError, get_catastrophe_type
+
+            try:
+                plugin_fn = get_catastrophe_type(self.kind)
+            except PluginError as exc:
+                raise ConfigError(str(exc)) from exc
+            if plugin_fn is None:
+                raise ConfigError(
+                    f"{context}.kind must be 'standard' or an installed plugin in entry-point "
+                    "group 'pypva.catastrophe_types' "
+                    f"(unknown: {self.kind!r})"
+                )
+        else:
+            _require(
+                len(self.params) == 0,
+                f"{context}.params is only valid when kind is a plugin (kind != 'standard')",
+            )
 
         if self.scope in {"regional", "local"}:
             _require(
@@ -1191,7 +1213,72 @@ class TranslocationActionConfig:
             m.validate(classes=classes, available_patches=available_patches)
 
 
-ActionConfig = HarvestActionConfig | SupplementationActionConfig | TranslocationActionConfig
+@dataclass(frozen=True, slots=True)
+class PluginActionConfig:
+    """Management action implemented via a plugin entry point.
+
+    This allows advanced users to add intervention logic without editing core py-pva.
+    """
+
+    kind: str
+    id: str
+    at_time_step: int | None = None
+    trigger: ActionTriggerConfig | None = None
+    max_applications: int = 1
+
+    patches: list[str] | None = None
+    params: dict[str, Any] = dataclasses.field(default_factory=dict)
+
+    def validate(self, *, classes: int, available_patches: set[str] | None) -> None:
+        _require(str(self.id).strip() != "", "actions: id must be non-empty")
+        _require(str(self.kind).strip() != "", "actions: kind must be non-empty")
+        _require(self.max_applications >= 1, "actions: max_applications must be >= 1")
+        _require(
+            (self.at_time_step is None) ^ (self.trigger is None),
+            "actions: must specify exactly one of at_time_step or trigger",
+        )
+        if self.at_time_step is not None:
+            _require(self.at_time_step >= 0, "actions: at_time_step must be >= 0")
+        if self.trigger is not None:
+            self.trigger.validate(available_patches=available_patches)
+
+        if self.patches is not None:
+            _require(
+                available_patches is not None,
+                "actions: patches is only valid for metapopulation configs",
+            )
+            assert available_patches is not None
+            for p in self.patches:
+                _require(p in available_patches, "actions: unknown patch name")
+
+        if self.kind in {"harvest", "supplementation", "translocation"}:
+            raise ConfigError(
+                "actions: plugin action kind must not shadow built-ins "
+                "('harvest', 'supplementation', 'translocation')"
+            )
+
+        # Validate plugin availability.
+        from .plugins import PluginError, get_management_action
+
+        try:
+            plugin_fn = get_management_action(self.kind)
+        except PluginError as exc:
+            raise ConfigError(str(exc)) from exc
+        if plugin_fn is None:
+            raise ConfigError(
+                "model.actions[].kind must be one of "
+                "['harvest', 'supplementation', 'translocation'] "
+                "or an installed plugin in entry-point group 'pypva.management_actions' "
+                f"(unknown: {self.kind!r})"
+            )
+
+
+ActionConfig = (
+    HarvestActionConfig
+    | SupplementationActionConfig
+    | TranslocationActionConfig
+    | PluginActionConfig
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1987,6 +2074,21 @@ def _migrate_v9_to_v10(data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _migrate_v10_to_v11(data: dict[str, Any]) -> dict[str, Any]:
+    """Migrate schema v10 -> v11.
+
+    v11 introduces optional plugin extension points in the config:
+
+    - `model.actions[].params` for plugin-defined action kinds
+    - `model.catastrophe.events[].kind` and `.params` for plugin-defined catastrophe types
+
+    Existing configs remain valid; new fields default to “no plugins”.
+    """
+    out: dict[str, Any] = dict(data)
+    out["schema_version"] = 11
+    return out
+
+
 def _parse_multiplier_distribution(
     raw: object,
     *,
@@ -2214,6 +2316,10 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         if schema_version == 9:
             data = _migrate_v9_to_v10(data)
             schema_version = 10
+            continue
+        if schema_version == 10:
+            data = _migrate_v10_to_v11(data)
+            schema_version = 11
             continue
         raise ConfigError(f"Unsupported schema migration path from {schema_version}")
 
@@ -2873,7 +2979,43 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             )
             continue
 
-        raise ConfigError(f"model.actions[{i}].kind: unsupported action kind: {kind!r}")
+        # Plugin-defined action kind.
+        _require_keys(
+            a_raw,
+            {
+                "kind",
+                "id",
+                "at_time_step",
+                "trigger",
+                "max_applications",
+                "patches",
+                "params",
+            },
+            context=f"model.actions[{i}]",
+        )
+        patches_val = a_raw.get("patches")
+        patches_filter = (
+            None
+            if patches_val is None
+            else _as_list_strs(patches_val, context=f"model.actions[{i}].patches")
+        )
+        params_raw = a_raw.get("params", {})
+        if params_raw is None:
+            params_raw = {}
+        if not isinstance(params_raw, dict):
+            raise ConfigError(f"model.actions[{i}].params: expected a mapping")
+        actions.append(
+            PluginActionConfig(
+                kind=kind,
+                id=action_id,
+                at_time_step=at_val,
+                trigger=trigger,
+                max_applications=max_applications,
+                patches=patches_filter,
+                params=dict(params_raw),
+            )
+        )
+        continue
 
     cat_raw = model_raw.get("catastrophe", {})
     if cat_raw is None:
@@ -2896,6 +3038,8 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             e_raw,
             {
                 "id",
+                "kind",
+                "params",
                 "probability",
                 "duration",
                 "scope",
@@ -2925,13 +3069,20 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             high=int(dur_raw.get("high", 1)),
             max_duration=dur_raw.get("max_duration"),
         )
+        params_raw = e_raw.get("params", {})
+        if params_raw is None:
+            params_raw = {}
+        if not isinstance(params_raw, dict):
+            raise ConfigError(f"model.catastrophe.events[{i}].params: expected a mapping")
         events.append(
             CatastropheEventConfig(
                 id=str(e_raw.get("id", "")).strip(),
                 probability=float(e_raw.get("probability", 0.0)),
+                kind=str(e_raw.get("kind", "standard")).strip() or "standard",
                 duration=duration,
                 scope=str(e_raw.get("scope", "global")),
                 patches=e_raw.get("patches"),
+                params=dict(params_raw),
                 survival_multiplier=float(e_raw.get("survival_multiplier", 1.0)),
                 fertility_multiplier=float(e_raw.get("fertility_multiplier", 1.0)),
                 carrying_capacity_multiplier=float(e_raw.get("carrying_capacity_multiplier", 1.0)),

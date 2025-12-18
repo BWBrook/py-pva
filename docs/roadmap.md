@@ -277,7 +277,7 @@ A practitioner can download and run without installing Python.
 ---
 
 ## WP-304 — Expand plugin categories (actions + catastrophes)
-- [ ] Move from “density plugins only” to a real extension platform.
+- [x] Move from “density plugins only” to a real extension platform.
 
 **Acceptance criteria**
 - Add plugin entry points for:

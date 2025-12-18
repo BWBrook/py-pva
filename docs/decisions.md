@@ -1039,3 +1039,41 @@ Design choices:
 PyInstaller is the fastest path to produce distributable binaries while we continue to iterate on UX. Keeping the
 desktop build dependencies and CI workflow separate prevents desktop packaging concerns from destabilizing the core
 library/test gates.
+
+## 2025-12-18 — Expand plugin categories (actions + catastrophes) (WP-304)
+
+**Decision:** Expand the plugin/entry-point system beyond density multipliers to support:
+
+- management action plugins (`model.actions[].kind`)
+- catastrophe type plugins (`model.catastrophe.events[].kind`)
+
+Entry-point groups (stable names):
+
+- `pypva.density_multipliers` (existing)
+- `pypva.management_actions` (new)
+- `pypva.catastrophe_types` (new)
+
+Config schema change:
+
+- Bump config schema to **v11**.
+- Add optional fields:
+  - `model.actions[].params` (plugin actions only)
+  - `model.catastrophe.events[].kind` (default `standard`) and `.params` (plugin catastrophes only)
+
+Determinism contract:
+
+- Plugins must be deterministic given the provided inputs.
+- Any randomness must use the **provided** `numpy.random.Generator` (no global RNG, no hidden seeding).
+- Catastrophe type plugins are called **at event start** and return a `CatastropheEffect`; the sampled effect is held
+  constant over the event’s configured duration.
+
+Safety/clarity guardrails:
+
+- Plugin action kinds must not shadow built-ins (`harvest`, `supplementation`, `translocation`) to avoid ambiguous
+  semantics.
+- Plugin action outputs are normalized into the existing `interventions_applied.csv` schema (extra detail goes in
+  `note`).
+
+**Rationale:** The core toolchain is now feature-complete enough that long-run progress depends on extension points.
+Entry points provide a controlled, auditable mechanism for adding bespoke interventions and catastrophe dynamics
+without destabilizing the core engine or its reproducibility guarantees.
