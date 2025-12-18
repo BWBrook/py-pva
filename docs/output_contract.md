@@ -93,9 +93,31 @@ Optional:
 
 - `plots/prcc_bar.png`
 
+## Project outputs (`pva project run ... --out <dir>`)
+
+Project output folders are produced by the **experimental** `pva project` workflow. They are still versioned, because a
+future GUI needs a stable on-disk structure to consume.
+
+Project output schema version lives in `project_metadata.json` under `project_output_schema_version`.
+
+- Current project output schema: **v1**
+- Supported window: **v0..v1**
+
+Required artefacts (root):
+
+- `project_metadata.json` — project-level metadata, including `project_output_schema_version`
+- `project.normalized.yaml` — normalized project snapshot for auditability
+- `project_scenarios.json` — one-row-per-scenario summary extracted from the per-scenario run outputs
+- `scenarios/<scenario_id>/...` — per-scenario run folders (same contract as `pva run`)
+
+Optional (root), depending on project definition:
+
+- `compare/...` — same contract as `pva compare`
+- `sweeps/<id>/...` — same contract as `pva sweep`
+- `gsa/<id>/...` — same contract as `pva gsa`
+
 ## Failure modes (what to expect)
 
 - If an output folder declares a schema version **newer** than this build supports, commands fail fast with a clear
   message telling you to upgrade py-pva.
 - If required artefacts are missing, commands fail with a clear “missing file” message.
-

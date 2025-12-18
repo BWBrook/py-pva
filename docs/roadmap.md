@@ -219,7 +219,7 @@ Human can tag `v1.0.0` with confidence.
 # Priority Queue — Post‑1.0 platform hardening (start after 1.0.0)
 
 ## WP-300 — Project output contract (versioned) + caching/resume
-- [ ] Make `pva project` outputs as stable as run outputs.
+- [x] Make `pva project` outputs as stable as run outputs.
 
 **Outcome**
 Projects become durable study artefacts.
@@ -235,7 +235,7 @@ Projects become durable study artefacts.
 ---
 
 ## WP-301 — Progress/events streaming (CLI + desktop + project)
-- [ ] Provide a unified progress mechanism for GUIs and CLI.
+- [x] Provide a unified progress mechanism for GUIs and CLI.
 
 **Outcome**
 Long runs are usable without “is it stuck?” anxiety.
@@ -264,7 +264,7 @@ A practitioner can download and run without installing Python.
 ---
 
 ## WP-303 — GIS ingestion semantics + validation expansion
-- [ ] Make GIS ingestion scientifically interpretable and harder to misuse.
+- [x] Make GIS ingestion scientifically interpretable and harder to misuse.
 
 **Acceptance criteria**
 - Document K aggregation semantics explicitly (sum/mean/area-weighted) with defaults and rationale.

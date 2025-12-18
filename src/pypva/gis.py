@@ -6,7 +6,7 @@ import math
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import yaml
@@ -26,6 +26,9 @@ class GISInputError(GISError):
 
 class GISRunError(GISError):
     """Raised for output writing/execution failures."""
+
+
+KAggregationMode = Literal["sum_over_cells", "mean_over_cells", "area_weighted_sum"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,8 +128,7 @@ def read_esri_ascii_grid(path: str | Path) -> AsciiGrid:
     except Exception as exc:  # pragma: no cover
         raise GISInputError(f"{p}: failed to parse grid values: {exc}") from exc
 
-    if arr.ndim == 1:
-        arr = np.atleast_2d(arr)
+    arr = np.atleast_2d(arr)
     if arr.shape != (nrows, ncols):
         raise GISInputError(f"{p}: expected {nrows}x{ncols} values, got {arr.shape}")
 
@@ -204,17 +206,39 @@ def _patch_ids_from_grid(grid: AsciiGrid) -> np.ndarray:
     return np.sort(ids)
 
 
+def _is_close(a: float, b: float, *, rtol: float = 1e-9, atol: float = 1e-9) -> bool:
+    return bool(abs(float(a) - float(b)) <= (atol + rtol * max(abs(float(a)), abs(float(b)))))
+
+
+def _assert_grids_aligned(a: AsciiGrid, b: AsciiGrid, *, context: str) -> None:
+    if int(a.ncols) != int(b.ncols) or int(a.nrows) != int(b.nrows):
+        raise GISInputError(
+            f"{context}: grids must have the same dimensions "
+            f"({a.nrows}x{a.ncols} vs {b.nrows}x{b.ncols})"
+        )
+    if not _is_close(float(a.cellsize), float(b.cellsize)):
+        raise GISInputError(
+            f"{context}: grids must have the same cellsize ({a.cellsize} vs {b.cellsize})"
+        )
+    if str(a.origin) != str(b.origin):
+        raise GISInputError(
+            f"{context}: grids must have the same origin ({a.origin} vs {b.origin})"
+        )
+    if not _is_close(float(a.xll), float(b.xll)) or not _is_close(float(a.yll), float(b.yll)):
+        raise GISInputError(
+            f"{context}: grids must have the same origin coordinates "
+            f"(xll/yll {a.xll},{a.yll} vs {b.xll},{b.yll})"
+        )
+
+
 def _aggregate_k_by_patch(
     patch_grid: AsciiGrid,
     k_grid: AsciiGrid,
     *,
     patch_ids: np.ndarray,
+    k_aggregation: KAggregationMode,
 ) -> dict[int, int]:
-    if patch_grid.ncols != k_grid.ncols or patch_grid.nrows != k_grid.nrows:
-        raise GISInputError(
-            "Patch-id grid and K grid must have the same dimensions "
-            f"({patch_grid.nrows}x{patch_grid.ncols} vs {k_grid.nrows}x{k_grid.ncols})"
-        )
+    _assert_grids_aligned(patch_grid, k_grid, context="Patch-id grid and K grid")
 
     patch_data = patch_grid.data
     k_data = k_grid.data
@@ -227,15 +251,32 @@ def _aggregate_k_by_patch(
             f"{k_grid.path}: contains NODATA cells where patch-id grid indicates habitat"
         )
 
+    if np.any(patch_mask & (~np.isfinite(k_data))):
+        raise GISInputError(
+            f"{k_grid.path}: contains non-finite K values (NaN/Inf) in habitat cells"
+        )
+
     if np.any(patch_mask & (k_data < 0)):
         raise GISInputError(f"{k_grid.path}: contains negative K values in habitat cells")
 
     out: dict[int, int] = {}
     patch_ids_int = [int(x) for x in patch_ids.tolist()]
     rounded_patch = np.round(patch_data).astype(int, copy=False)
+    cell_area = float(patch_grid.cellsize) ** 2
     for pid in patch_ids_int:
         mask = patch_mask & (rounded_patch == int(pid))
-        out[int(pid)] = _int_round_nonneg(float(k_data[mask].sum()))
+        vals = k_data[mask]
+        if vals.size == 0:
+            out[int(pid)] = 0
+            continue
+        if k_aggregation == "sum_over_cells":
+            out[int(pid)] = _int_round_nonneg(float(vals.sum()))
+        elif k_aggregation == "mean_over_cells":
+            out[int(pid)] = _int_round_nonneg(float(vals.mean()))
+        elif k_aggregation == "area_weighted_sum":
+            out[int(pid)] = _int_round_nonneg(float(vals.sum()) * cell_area)
+        else:  # pragma: no cover
+            raise GISInputError(f"Unknown k_aggregation: {k_aggregation}")
     return out
 
 
@@ -415,13 +456,15 @@ def ingest_ascii_grids_to_project(
     patch_prefix: str = "patch_",
     scenario_id: str = "gis_metapop",
     copy_inputs: bool = False,
+    k_aggregation: KAggregationMode = "sum_over_cells",
 ) -> Path:
     """Ingest ASCII grids into patch-level K series + generated metapop config + project scaffold.
 
     This is intentionally minimal (spike):
     - patch-id grid must contain positive integer patch ids (> 0).
       `0` and negative values are treated as background.
-    - K for each patch is computed as the **sum** of per-cell K values.
+    - K for each patch is computed by aggregating per-cell K values.
+      Default: sum over cells.
     """
 
     out_dir = Path(out_dir).resolve()
@@ -444,7 +487,12 @@ def ingest_ascii_grids_to_project(
     # Aggregate per-patch K for each generation.
     k_by_gen_by_id: dict[int, dict[int, int]] = {}
     for gen, kg in sorted(k_by_gen.items(), key=lambda kv: kv[0]):
-        k_by_gen_by_id[int(gen)] = _aggregate_k_by_patch(patch_grid, kg, patch_ids=patch_ids)
+        k_by_gen_by_id[int(gen)] = _aggregate_k_by_patch(
+            patch_grid,
+            kg,
+            patch_ids=patch_ids,
+            k_aggregation=k_aggregation,
+        )
 
     # Patch summary table.
     patch_data = patch_grid.data
@@ -517,6 +565,14 @@ def ingest_ascii_grids_to_project(
         "gis_output_schema_version": 1,
         "format": "esri_ascii_grid",
         "patch_id_grid": str(Path(patch_grid.path).as_posix()),
+        "grid_alignment": {
+            "ncols": int(patch_grid.ncols),
+            "nrows": int(patch_grid.nrows),
+            "cellsize": float(patch_grid.cellsize),
+            "xll": float(patch_grid.xll),
+            "yll": float(patch_grid.yll),
+            "origin": str(patch_grid.origin),
+        },
         "k_grids": [
             {"generation": int(gen), "path": str(Path(g.path).as_posix())}
             for gen, g in sorted(k_by_gen.items(), key=lambda kv: kv[0])
@@ -530,7 +586,7 @@ def ingest_ascii_grids_to_project(
         },
         "assumptions": {
             "patch_id_positive_only": True,
-            "k_aggregation": "sum_over_cells",
+            "k_aggregation": str(k_aggregation),
             "default_dispersal": "no_emigration_identity_matrix",
         },
     }

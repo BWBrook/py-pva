@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import yaml
@@ -172,3 +173,88 @@ def test_project_cli_validate_and_run(tmp_path, capsys) -> None:
     assert (gsa_dir / "gsa_samples.csv").exists()
     assert (gsa_dir / "gsa_indices.csv").exists()
     assert (gsa_dir / "gsa_metadata.json").exists()
+
+
+def test_project_cli_run_reuses_scenarios_when_unchanged(tmp_path) -> None:
+    cfg_a = tmp_path / "a.yaml"
+    cfg_b = tmp_path / "b.yaml"
+    _write_tiny_config(cfg_a, seed=111)
+    _write_tiny_config(cfg_b, seed=222)
+
+    project = {
+        "project_schema_version": 1,
+        "name": "toy project",
+        "scenarios": [
+            {"id": "a", "config": "a.yaml"},
+            {"id": "b", "config": "b.yaml"},
+        ],
+        "compare": {"enabled": False},
+        "reporting": {"build_html": False, "build_pdf": False, "no_plots": True},
+    }
+    proj_path = tmp_path / "project.yaml"
+    proj_path.write_text(yaml.safe_dump(project, sort_keys=True), encoding="utf-8")
+
+    out_dir = tmp_path / "out"
+    cli.main(
+        ["project", "run", str(proj_path), "--out", str(out_dir), "--overwrite", "--seed", "999"]
+    )
+
+    meta1 = json.loads((out_dir / "project_metadata.json").read_text(encoding="utf-8"))
+    assert int(meta1["project_output_schema_version"]) >= 1
+    runs1 = {row["scenario"]: row for row in meta1.get("scenario_runs", [])}
+    assert runs1["a"]["reused"] is False
+    assert runs1["b"]["reused"] is False
+
+    run_meta_path = out_dir / "scenarios" / "a" / "run_metadata.json"
+    mtime_ns_before = run_meta_path.stat().st_mtime_ns
+
+    # Re-run into the same output folder; scenario runs should be reused and not re-written.
+    time.sleep(0.01)
+    cli.main(
+        ["project", "run", str(proj_path), "--out", str(out_dir), "--overwrite", "--seed", "999"]
+    )
+
+    meta2 = json.loads((out_dir / "project_metadata.json").read_text(encoding="utf-8"))
+    runs2 = {row["scenario"]: row for row in meta2.get("scenario_runs", [])}
+    assert runs2["a"]["reused"] is True
+    assert runs2["b"]["reused"] is True
+
+    mtime_ns_after = run_meta_path.stat().st_mtime_ns
+    assert mtime_ns_after == mtime_ns_before
+
+
+def test_project_cli_progress_prints_to_stderr(tmp_path, capsys) -> None:
+    cfg_a = tmp_path / "a.yaml"
+    cfg_b = tmp_path / "b.yaml"
+    _write_tiny_config(cfg_a, seed=111)
+    _write_tiny_config(cfg_b, seed=222)
+
+    project = {
+        "project_schema_version": 1,
+        "name": "toy project",
+        "scenarios": [
+            {"id": "a", "config": "a.yaml"},
+            {"id": "b", "config": "b.yaml"},
+        ],
+        "compare": {"enabled": False},
+        "reporting": {"build_html": False, "build_pdf": False, "no_plots": True},
+    }
+    proj_path = tmp_path / "project.yaml"
+    proj_path.write_text(yaml.safe_dump(project, sort_keys=True), encoding="utf-8")
+
+    out_dir = tmp_path / "out"
+    cli.main(
+        [
+            "project",
+            "run",
+            str(proj_path),
+            "--out",
+            str(out_dir),
+            "--overwrite",
+            "--seed",
+            "999",
+            "--progress",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert "scenario 1/2: start" in captured.err

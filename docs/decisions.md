@@ -944,3 +944,75 @@ offline labs and PI review bundles without requiring students to run long simula
 Giving users a single offline command to validate their environment and a single offline command to summarize config
 semantics reduces confusion, prevents avoidable tracebacks, and makes runs more auditable (especially when configs are
 shared by email or attached to reports).
+
+## 2025-12-18 — Project output contract + resume semantics (WP-300)
+
+**Decision:** Treat `pva project run` output folders as a **versioned data product** with an explicit
+`project_output_schema_version`, and implement **caching/resume** for per-scenario run folders based on config hashes.
+
+Contract:
+
+- Project output folders include `project_metadata.json` with:
+  - `project_output_schema_version` (project folder contract)
+  - `output_schema_version` (the *nested* per-scenario run folder contract version)
+  - `scenario_runs[]` with `reused` flags for auditability
+- `pva doctor --output-dir <project_dir>` reports `project_output_schema_version` separately from run outputs.
+
+Resume semantics (default):
+
+- When re-running a project into an existing output folder, per-scenario run folders are **reused** when the expected
+  `config_hash` matches.
+- If a scenario config has **no explicit seed** and the user does not pass `pva project run --seed`, an existing run
+  folder is treated as canonical and its recorded `base_seed` is reused on subsequent runs into the same output folder.
+
+**Rationale:** Project files are intended for long-lived studies and future GUI workflows. Versioned output contracts
+and deterministic resume behavior prevent accidental recomputation, reduce CPU burn, and make it possible to share a
+single project folder with clear provenance and repeatability.
+
+## 2025-12-18 — Progress/events streaming interface (WP-301)
+
+**Decision:** Introduce a small, stable **progress event** interface (`ProgressEvent` + `ProgressCallback`) and plumb it
+through the simulation runner and key front-ends (CLI, desktop spike, project runner).
+
+Design:
+
+- New module: `src/pypva/progress.py`
+  - `ProgressEvent` is a small structured record (kind + optional counts + optional scenario id).
+  - `ProgressCallback` is a callable receiving `ProgressEvent` objects.
+- Simulation: `pypva.simulation.run_simulation(..., progress=...)` emits:
+  - `simulation_start`
+  - `simulation_replicate_done` (replicate-level only; deterministic points)
+  - `simulation_done`
+- CLI: `--progress` prints throttled progress to stderr (opt-in; default remains quiet).
+- Desktop spike: switches from indeterminate spinner to a determinate progress bar driven by events.
+- Project runner: emits `project_scenario_start/done` and forwards simulation events with a scenario label.
+
+**Rationale:** Long runs fail practitioner UX when users can’t tell whether the tool is progressing. A structured event
+stream provides a single integration point for CLI, GUIs, and future “project” workflows while preserving determinism
+and keeping the core simulation logic unit-testable.
+
+## 2025-12-18 — GIS K aggregation modes + alignment checks (WP-303)
+
+**Decision:** In `pva gis ascii`, make the raster-to-patch carrying-capacity semantics explicit and verifiable by:
+
+- adding an explicit `--k-aggregation {sum,mean,area_weighted}` mode, and
+- enforcing strict grid alignment checks to avoid silent misalignment.
+
+Semantics:
+
+- `sum` → `sum_over_cells`: `K_patch = round(sum(K_cell))`
+  - Interprets grid values as “individuals per cell” (default).
+- `mean` → `mean_over_cells`: `K_patch = round(mean(K_cell))`
+  - Interprets grid values as a patch-level K repeated across cells, or a deliberate “ignore patch area” choice.
+- `area_weighted` → `area_weighted_sum`: `K_patch = round(sum(K_cell * cell_area))`, where `cell_area = cellsize^2`
+  - Interprets grid values as a density per unit area.
+
+Validation:
+
+- All K grids must match the patch-id grid on `nrows/ncols`, `cellsize`, origin type
+  (`xllcorner/yllcorner` vs `xllcenter/yllcenter`), and origin coordinates (`xll`, `yll`).
+- K values must be finite and non-negative in habitat cells.
+- The chosen mode is recorded in `gis_metadata.json` under `assumptions.k_aggregation`.
+
+**Rationale:** GIS ingestion is easy to misuse if aggregation assumptions are implicit. Making aggregation explicit,
+recorded, and guarded by alignment checks improves scientific interpretability and prevents “looks fine but wrong” runs.

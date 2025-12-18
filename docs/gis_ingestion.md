@@ -21,6 +21,7 @@ Inputs:
   - `NODATA_value` cells are ignored.
 - One or more *K grids* (carrying capacity per cell), aligned to the patch-id grid.
   - K must be provided for **generation 0** and may be provided for additional generations.
+  - See **K aggregation** below for how per-cell values are converted to patch-level `K_patch(t)`.
 
 ## CLI usage
 
@@ -46,6 +47,9 @@ Optional flags:
 
 # Scenario id used in the generated project (default: gis_metapop)
 --scenario-id gis_metapop
+
+# K aggregation mode (default: sum)
+--k-aggregation sum|mean|area_weighted
 ```
 
 ## Outputs
@@ -64,9 +68,22 @@ The output directory contains:
 ## Semantics and assumptions (spike)
 
 - **Patch ids:** only positive integer ids are treated as patches.
-- **K aggregation:** patch carrying capacity `K_patch(t)` is computed as the **sum of per-cell K values** for that patch.
-- **Alignment:** K grids must have the same `nrows x ncols` as the patch-id grid; K must not be NODATA in cells where a
-  patch id is present.
+- **K aggregation:** patch carrying capacity `K_patch(t)` is computed by aggregating per-cell values within each patch.
+  Modes:
+  - `sum` (default): `K_patch = round(sum(K_cell))`
+    - Use this when the K grid values are already in “individuals per cell” units.
+  - `mean`: `K_patch = round(mean(K_cell))`
+    - Use this when per-cell values represent a patch-level K repeated across cells, or when you explicitly want
+      patch K to be independent of patch area (uncommon; be explicit in reports).
+  - `area_weighted`: `K_patch = round(sum(K_cell * cell_area))`, where `cell_area = cellsize^2`.
+    - Use this when K grid values represent a density per unit area (e.g., individuals per km²) and the cellsize is
+      meaningful.
+- **Alignment:** to prevent silent spatial misalignment, all K grids must match the patch-id grid on:
+  - `nrows x ncols`,
+  - `cellsize`,
+  - origin type (`xllcorner/yllcorner` vs `xllcenter/yllcenter`),
+  - origin coordinates (`xll`, `yll`).
+  K must not be NODATA, NaN, or negative in cells where a patch id is present.
 - **Habitat dynamics:** when `K_patch(t)` changes across generations, an entry is added to
   `patches[].habitat.updates[]`.
   - If `K_patch(t) == 0`, the patch is treated as disabled from that generation onward.

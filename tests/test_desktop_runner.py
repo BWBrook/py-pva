@@ -6,6 +6,7 @@ from pathlib import Path
 import yaml
 
 from pypva.desktop_runner import DesktopRunOptions, run_desktop_job
+from pypva.progress import ProgressEvent
 
 
 def _write_tiny_config(path: Path) -> None:
@@ -46,6 +47,7 @@ def test_desktop_runner_writes_outputs_and_html(tmp_path) -> None:
     _write_tiny_config(cfg_path)
 
     out_dir = tmp_path / "out"
+    events: list[ProgressEvent] = []
     res = run_desktop_job(
         DesktopRunOptions(
             config_path=cfg_path,
@@ -55,7 +57,8 @@ def test_desktop_runner_writes_outputs_and_html(tmp_path) -> None:
             seed=None,
             make_plots=False,
             build_html=True,
-        )
+        ),
+        progress=events.append,
     )
     assert res.run_dir.exists()
     assert (res.run_dir / "run_metadata.json").exists()
@@ -68,3 +71,7 @@ def test_desktop_runner_writes_outputs_and_html(tmp_path) -> None:
 
     assert res.html_dir is not None
     assert (res.html_dir / "index.html").exists()
+
+    kinds = [e.kind for e in events]
+    assert "simulation_start" in kinds
+    assert "simulation_done" in kinds

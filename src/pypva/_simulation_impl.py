@@ -20,6 +20,7 @@ from .model.population import Population
 from .model.sampling import deterministic_multinomial
 from .model.vital_rates import VitalRates
 from .observation import observation_rng, simulate_observed_totals
+from .progress import ProgressCallback, ProgressEvent
 from .uncertainty import apply_capacity_multiplier, sample_multiplier
 
 
@@ -1052,10 +1053,24 @@ def _apply_metapop_dispersal(
     return contrib
 
 
-def run_simulation(config: PVAConfig, *, workers: int | None = None) -> SimulationResult:
+def run_simulation(
+    config: PVAConfig,
+    *,
+    workers: int | None = None,
+    progress: ProgressCallback | None = None,
+) -> SimulationResult:
     """Run the configured simulation and return trajectories + quasi-extinction stats."""
     cfg = config.resolved_seed()
     cfg.validate()
+
+    def _emit(ev: ProgressEvent) -> None:
+        if progress is None:
+            return
+        try:
+            progress(ev)
+        except Exception:
+            # Progress reporting must never change the simulation result; treat it as best-effort.
+            return
 
     model = cfg.model
     patch_names: list[str] | None = None
@@ -1067,6 +1082,13 @@ def run_simulation(config: PVAConfig, *, workers: int | None = None) -> Simulati
     seed_seq = np.random.SeedSequence(base_seed)
     children = seed_seq.spawn(cfg.simulation.replicates)
     replicate_seeds = [int(ss.generate_state(1, dtype=np.uint32)[0]) for ss in children]
+    _emit(
+        ProgressEvent(
+            kind="simulation_start",
+            total=int(cfg.simulation.replicates),
+            message="Simulation started",
+        )
+    )
 
     trajectories: list[pd.DataFrame] = []
     genetics_trajectories: list[pd.DataFrame] | None = [] if model.genetics.enabled else None
@@ -1109,35 +1131,44 @@ def run_simulation(config: PVAConfig, *, workers: int | None = None) -> Simulati
             initializer=_init_replicate_worker,
             initargs=(cfg, vital_rates),
         ) as executor:
-            replicate_results = list(executor.map(_run_replicate_worker, tasks))
+            for completed, ((replicate, _seed), rep) in enumerate(
+                zip(tasks, executor.map(_run_replicate_worker, tasks), strict=True),
+                start=1,
+            ):
+                trajectories.append(rep.trajectory)
+                if genetics_trajectories is not None:
+                    assert rep.genetics_trajectory is not None
+                    genetics_trajectories.append(rep.genetics_trajectory)
+                if observed_trajectories is not None:
+                    assert rep.observed_trajectory is not None
+                    observed_trajectories.append(rep.observed_trajectory)
+                if patch_trajectories is not None:
+                    assert rep.patch_trajectory is not None
+                    patch_trajectories.append(rep.patch_trajectory)
+                if patch_genetics_trajectories is not None:
+                    assert rep.patch_genetics_trajectory is not None
+                    patch_genetics_trajectories.append(rep.patch_genetics_trajectory)
+                if patch_observed_trajectories is not None:
+                    assert rep.patch_observed_trajectory is not None
+                    patch_observed_trajectories.append(rep.patch_observed_trajectory)
 
-        for rep in replicate_results:
-            trajectories.append(rep.trajectory)
-            if genetics_trajectories is not None:
-                assert rep.genetics_trajectory is not None
-                genetics_trajectories.append(rep.genetics_trajectory)
-            if observed_trajectories is not None:
-                assert rep.observed_trajectory is not None
-                observed_trajectories.append(rep.observed_trajectory)
-            if patch_trajectories is not None:
-                assert rep.patch_trajectory is not None
-                patch_trajectories.append(rep.patch_trajectory)
-            if patch_genetics_trajectories is not None:
-                assert rep.patch_genetics_trajectory is not None
-                patch_genetics_trajectories.append(rep.patch_genetics_trajectory)
-            if patch_observed_trajectories is not None:
-                assert rep.patch_observed_trajectory is not None
-                patch_observed_trajectories.append(rep.patch_observed_trajectory)
+                quasi_extinction_times.append(rep.quasi_extinction_time)
+                action_events.extend(rep.action_events)
+                catastrophe_events.extend(rep.catastrophe_events)
 
-            quasi_extinction_times.append(rep.quasi_extinction_time)
-            action_events.extend(rep.action_events)
-            catastrophe_events.extend(rep.catastrophe_events)
-
-            if cfg.uncertainty.enabled:
-                surv_mult_samples.append(rep.surv_mult)
-                fert_mult_samples.append(rep.fert_mult)
-                cap_mult_samples.append(rep.cap_mult)
-                cap_values.extend(rep.cap_values)
+                if cfg.uncertainty.enabled:
+                    surv_mult_samples.append(rep.surv_mult)
+                    fert_mult_samples.append(rep.fert_mult)
+                    cap_mult_samples.append(rep.cap_mult)
+                    cap_values.extend(rep.cap_values)
+                _emit(
+                    ProgressEvent(
+                        kind="simulation_replicate_done",
+                        current=completed,
+                        total=int(cfg.simulation.replicates),
+                        replicate=int(replicate),
+                    )
+                )
 
         def _stats_parallel(values: list[float]) -> dict[str, float]:
             if not values:
@@ -1191,6 +1222,14 @@ def run_simulation(config: PVAConfig, *, workers: int | None = None) -> Simulati
             },
         }
 
+        _emit(
+            ProgressEvent(
+                kind="simulation_done",
+                current=int(cfg.simulation.replicates),
+                total=int(cfg.simulation.replicates),
+                message="Simulation complete",
+            )
+        )
         return SimulationResult(
             trajectories=trajectories,
             genetics_trajectories=genetics_trajectories,
@@ -1444,6 +1483,14 @@ def run_simulation(config: PVAConfig, *, workers: int | None = None) -> Simulati
                     )
                 )
             quasi_extinction_times.append(extinct_at)
+            _emit(
+                ProgressEvent(
+                    kind="simulation_replicate_done",
+                    current=int(replicate) + 1,
+                    total=int(cfg.simulation.replicates),
+                    replicate=int(replicate),
+                )
+            )
             continue
 
         # Metapopulation branch.
@@ -1932,6 +1979,23 @@ def run_simulation(config: PVAConfig, *, workers: int | None = None) -> Simulati
                 )
             )
         quasi_extinction_times.append(extinct_at)
+        _emit(
+            ProgressEvent(
+                kind="simulation_replicate_done",
+                current=int(replicate) + 1,
+                total=int(cfg.simulation.replicates),
+                replicate=int(replicate),
+            )
+        )
+
+    _emit(
+        ProgressEvent(
+            kind="simulation_done",
+            current=int(cfg.simulation.replicates),
+            total=int(cfg.simulation.replicates),
+            message="Simulation complete",
+        )
+    )
 
     def _stats(values: list[float]) -> dict[str, float]:
         if not values:

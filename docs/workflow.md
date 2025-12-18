@@ -126,6 +126,9 @@ py-pva is deterministic by design, but “deterministic” needs to be stated pr
 - **Parallel replicates must not change results.**
   `--workers` is an execution knob: with the same config+seed, `--workers 1` and `--workers N` must produce identical
   *numeric* outputs when plots are disabled (`--no-plots`).
+- **Progress reporting must not change results.**
+  Progress output (e.g. `pva run --progress`) is purely diagnostic; it must not affect RNG usage, ordering, or numeric
+  artefacts.
 
 ### Cross-platform policy
 

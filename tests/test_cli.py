@@ -108,6 +108,16 @@ def test_cli_doctor_runs(tmp_path: Path, capsys) -> None:
     assert captured.out.strip().endswith("OK")
 
 
+def test_cli_run_progress_prints_to_stderr(tmp_path: Path, capsys) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+
+    out_dir = tmp_path / "out"
+    cli.main(["run", str(cfg_path), "--out", str(out_dir), "--no-plots", "--progress"])
+    captured = capsys.readouterr()
+    assert "simulation:" in captured.err
+
+
 def test_cli_explain_prints_key_fields(tmp_path: Path, capsys) -> None:
     cfg_path = tmp_path / "config.yaml"
     _write_small_config(cfg_path)

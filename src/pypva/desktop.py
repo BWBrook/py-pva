@@ -18,6 +18,7 @@ from .desktop_runner import (
     open_in_file_manager,
     run_desktop_job,
 )
+from .progress import ProgressEvent
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -57,6 +58,7 @@ def main(argv: list[str] | None = None) -> None:
     status_var = tk.StringVar(value="Select a config and output directory.")
 
     last_result: DesktopRunResult | None = None
+    last_progress_total: int | None = None
 
     def browse_config() -> None:
         path = filedialog.askopenfilename(
@@ -76,10 +78,11 @@ def main(argv: list[str] | None = None) -> None:
             run_btn.config(state=tk.DISABLED)
             open_btn.config(state=tk.DISABLED)
             open_html_btn.config(state=tk.DISABLED)
-            bar.start(10)
+            bar.config(mode="determinate")
+            bar["value"] = 0
+            bar["maximum"] = 1
         else:
             run_btn.config(state=tk.NORMAL)
-            bar.stop()
             if last_result is not None:
                 open_btn.config(state=tk.NORMAL)
                 if last_result.html_dir is not None:
@@ -126,8 +129,11 @@ def main(argv: list[str] | None = None) -> None:
         )
 
         def _worker() -> None:
+            def _progress(ev: ProgressEvent) -> None:
+                q.put(("progress", ev))
+
             try:
-                res = run_desktop_job(opts)
+                res = run_desktop_job(opts, progress=_progress)
                 q.put(("ok", res))
             except Exception as exc:
                 q.put(("err", str(exc)))
@@ -136,24 +142,49 @@ def main(argv: list[str] | None = None) -> None:
 
     def poll_queue() -> None:
         nonlocal last_result
-        try:
-            kind, payload = q.get_nowait()
-        except queue.Empty:
-            root.after(100, poll_queue)
-            return
+        nonlocal last_progress_total
+        handled_any = False
+        while True:
+            try:
+                kind, payload = q.get_nowait()
+            except queue.Empty:
+                break
 
-        if kind == "ok":
-            assert isinstance(payload, DesktopRunResult)
-            last_result = payload
-            status_var.set(f"Done. Wrote: {payload.run_dir}")
-            _set_running(False)
-            messagebox.showinfo("py-pva", f"Run complete.\n\nOutput:\n{payload.run_dir}")
-        else:
-            status_var.set("Error.")
-            _set_running(False)
-            messagebox.showerror("py-pva", str(payload))
+            handled_any = True
+            if kind == "progress":
+                assert isinstance(payload, ProgressEvent)
+                if payload.kind == "simulation_start" and payload.total is not None:
+                    last_progress_total = int(payload.total)
+                    bar["maximum"] = max(1, int(payload.total))
+                    bar["value"] = 0
+                    status_var.set("Running…")
+                elif payload.kind == "simulation_replicate_done":
+                    if payload.total is not None:
+                        last_progress_total = int(payload.total)
+                        bar["maximum"] = max(1, int(payload.total))
+                    if payload.current is not None:
+                        bar["value"] = int(payload.current)
+                    if payload.current is not None and (last_progress_total or 0) > 0:
+                        total = int(last_progress_total or 0)
+                        cur = int(payload.current)
+                        status_var.set(f"Running… ({cur}/{total} replicates)")
+                elif payload.kind == "simulation_done":
+                    if last_progress_total is not None:
+                        bar["value"] = int(last_progress_total)
+                continue
 
-        root.after(100, poll_queue)
+            if kind == "ok":
+                assert isinstance(payload, DesktopRunResult)
+                last_result = payload
+                status_var.set(f"Done. Wrote: {payload.run_dir}")
+                _set_running(False)
+                messagebox.showinfo("py-pva", f"Run complete.\n\nOutput:\n{payload.run_dir}")
+            else:
+                status_var.set("Error.")
+                _set_running(False)
+                messagebox.showerror("py-pva", str(payload))
+
+        root.after(100 if handled_any else 200, poll_queue)
 
     def open_clicked() -> None:
         if last_result is None:
@@ -200,7 +231,7 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     row += 1
-    bar = ttk.Progressbar(frm, mode="indeterminate")
+    bar = ttk.Progressbar(frm, mode="determinate")
     bar.grid(row=row, column=0, columnspan=3, sticky="ew", pady=(8, 4))
 
     row += 1

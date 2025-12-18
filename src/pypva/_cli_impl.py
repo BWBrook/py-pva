@@ -11,6 +11,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import cast
 
 import pandas as pd
 
@@ -24,13 +25,19 @@ from .config import (
 )
 from .config_path import set_by_path
 from .fit import LifeTableSpec, fit_life_table
-from .gis import GISInputError, GISRunError, ingest_ascii_grids_to_project
+from .gis import (
+    GISInputError,
+    GISRunError,
+    KAggregationMode,
+    ingest_ascii_grids_to_project,
+)
 from .gsa import GSASpecError, load_gsa_spec, run_gsa, write_gsa_outputs
 from .io.read import read_run_outputs
 from .mark_recapture import fit_cjs_constant, read_capture_history_csv
 from .metrics import risk_by_generation_from_result
 from .observation import compare_to_observed
 from .output_contract import CURRENT_OUTPUT_SCHEMA_VERSION, MIN_SUPPORTED_OUTPUT_SCHEMA_VERSION
+from .progress import ProgressCallback, ProgressEvent
 from .project import (
     ProjectConfigError,
     ProjectRunError,
@@ -38,6 +45,10 @@ from .project import (
     run_project,
     template_project_yaml,
     write_project,
+)
+from .project_output_contract import (
+    CURRENT_PROJECT_OUTPUT_SCHEMA_VERSION,
+    MIN_SUPPORTED_PROJECT_OUTPUT_SCHEMA_VERSION,
 )
 from .quasi_extinction import quasi_extinction_from_summary
 from .report_pack import ReportPackError, build_html_report, build_pdf_report
@@ -84,6 +95,11 @@ def _build_parser() -> argparse.ArgumentParser:
         default=1,
         help="Number of worker processes for parallel replicates (default: 1).",
     )
+    run_p.add_argument(
+        "--progress",
+        action="store_true",
+        help="Print progress updates to stderr (opt-in; does not affect determinism).",
+    )
 
     cmp_p = sub.add_parser(
         "compare",
@@ -103,6 +119,11 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         default=1,
         help="Number of worker processes for parallel replicates per scenario (default: 1).",
+    )
+    cmp_p.add_argument(
+        "--progress",
+        action="store_true",
+        help="Print progress updates to stderr (opt-in; does not affect determinism).",
     )
     cmp_p.add_argument(
         "--independent-seeds",
@@ -254,6 +275,11 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Override worker processes for simulation runs (default: project.execution.workers).",
     )
+    proj_run.add_argument(
+        "--progress",
+        action="store_true",
+        help="Print progress updates to stderr (opt-in; does not affect determinism).",
+    )
 
     gis_p = sub.add_parser(
         "gis",
@@ -277,6 +303,16 @@ def _build_parser() -> argparse.ArgumentParser:
         action="append",
         required=True,
         help="K grid spec token: <generation>:<path.asc> (repeatable; must include generation 0).",
+    )
+    gis_ascii.add_argument(
+        "--k-aggregation",
+        choices=["sum", "mean", "area_weighted"],
+        default="sum",
+        help=(
+            "How to aggregate per-cell K values into a patch K value. "
+            "sum = sum over cells (default); mean = mean over cells; "
+            "area_weighted = sum(K_cell * cell_area) (treat K grid as density)."
+        ),
     )
     gis_ascii.add_argument(
         "--base-config",
@@ -508,6 +544,77 @@ def _derive_uint32_seed(payload: object) -> int:
     return int.from_bytes(digest[:4], "big", signed=False)
 
 
+def _maybe_int(value: object) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    if isinstance(value, str):
+        try:
+            return int(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _make_progress_printer(*, min_steps: int = 20) -> ProgressCallback:
+    """Return a progress callback suitable for CLI stderr.
+
+    The printer is intentionally throttled to avoid excessive output for large replicate counts.
+    """
+
+    last_printed = 0
+
+    def _prefix(ev: ProgressEvent) -> str:
+        if ev.scenario is not None and str(ev.scenario).strip():
+            return f"[{ev.scenario}] "
+        return ""
+
+    def cb(ev: ProgressEvent) -> None:
+        nonlocal last_printed
+        if ev.kind == "project_scenario_start":
+            if ev.scenario is None:
+                return
+            total_suffix = f"/{ev.total}" if ev.total is not None else ""
+            cur_label = f"{ev.current}" if ev.current is not None else "?"
+            print(f"{_prefix(ev)}scenario {cur_label}{total_suffix}: start", file=sys.stderr)
+            return
+
+        if ev.kind == "project_scenario_done":
+            if ev.scenario is None:
+                return
+            total_suffix = f"/{ev.total}" if ev.total is not None else ""
+            cur_label = f"{ev.current}" if ev.current is not None else "?"
+            print(f"{_prefix(ev)}scenario {cur_label}{total_suffix}: done", file=sys.stderr)
+            return
+
+        if ev.kind == "simulation_start":
+            if ev.total is None:
+                return
+            last_printed = 0
+            print(f"{_prefix(ev)}simulation: 0/{int(ev.total)} replicates", file=sys.stderr)
+            return
+
+        if ev.kind == "simulation_replicate_done":
+            if ev.total is None or ev.current is None:
+                return
+            total_reps = int(ev.total)
+            cur_reps = int(ev.current)
+            step = max(1, total_reps // max(1, int(min_steps)))
+            if cur_reps == total_reps or (cur_reps - last_printed) >= step:
+                last_printed = cur_reps
+                print(
+                    f"{_prefix(ev)}simulation: {cur_reps}/{total_reps} replicates",
+                    file=sys.stderr,
+                )
+
+    return cb
+
+
 def _version_at_least(installed: str, minimum: str) -> bool:
     """Return True when `installed >= minimum` using best-effort parsing.
 
@@ -574,8 +681,8 @@ def _check_dependency_versions() -> tuple[bool, list[str]]:
     return ok, lines
 
 
-def _read_output_schema_version(output_dir: Path) -> tuple[str, int, dict[str, object]]:
-    """Return (kind, version, payload) for a supported output folder."""
+def _read_output_schema_version(output_dir: Path) -> tuple[str, str, int, dict[str, object]]:
+    """Return (kind, version_key, version, payload) for a supported output folder."""
     path = Path(output_dir)
     candidates: list[tuple[str, str]] = [
         ("run", "run_metadata.json"),
@@ -598,6 +705,8 @@ def _read_output_schema_version(output_dir: Path) -> tuple[str, int, dict[str, o
             raise ValueError(f"{meta_path}: expected a JSON object")
 
         key = "output_schema_version"
+        if kind == "project":
+            key = "project_output_schema_version"
         if kind == "gis":
             key = "gis_output_schema_version"
         raw = payload.get(key, 0)
@@ -605,7 +714,7 @@ def _read_output_schema_version(output_dir: Path) -> tuple[str, int, dict[str, o
             v = int(raw)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"{meta_path}: {key} must be an integer") from exc
-        return kind, v, payload
+        return kind, key, v, payload
 
     raise ValueError(
         f"{path}: not a recognized output folder (expected one of: run_metadata.json, "
@@ -699,6 +808,9 @@ def main(argv: list[str] | None = None) -> None:
             f"{MIN_SUPPORTED_OUTPUT_SCHEMA_VERSION}..{CURRENT_OUTPUT_SCHEMA_VERSION} "
             f"(current={CURRENT_OUTPUT_SCHEMA_VERSION})"
         )
+        min_proj = MIN_SUPPORTED_PROJECT_OUTPUT_SCHEMA_VERSION
+        cur_proj = CURRENT_PROJECT_OUTPUT_SCHEMA_VERSION
+        print(f"project output schema support: {min_proj}..{cur_proj} (current={cur_proj})")
 
         if args.config is not None:
             cfg_path = Path(str(args.config))
@@ -721,16 +833,33 @@ def main(argv: list[str] | None = None) -> None:
         if args.output_dir is not None:
             out_dir = Path(str(args.output_dir))
             try:
-                kind, v, payload = _read_output_schema_version(out_dir)
+                kind, key, v, payload = _read_output_schema_version(out_dir)
             except (OSError, ValueError) as exc:
                 print(str(exc), file=sys.stderr)
                 raise SystemExit(3) from None
 
             print("")
             print(f"output_dir: {out_dir} ({kind})")
-            key = "gis_output_schema_version" if kind == "gis" else "output_schema_version"
             print(f"  {key}: {int(v)}")
-            if kind != "gis":
+            if kind == "project":
+                if int(v) < MIN_SUPPORTED_PROJECT_OUTPUT_SCHEMA_VERSION:
+                    ok = False
+                    print(
+                        f"  ERROR: project_output_schema_version {v} is older than supported "
+                        f"({MIN_SUPPORTED_PROJECT_OUTPUT_SCHEMA_VERSION})",
+                        file=sys.stderr,
+                    )
+                if int(v) > CURRENT_PROJECT_OUTPUT_SCHEMA_VERSION:
+                    ok = False
+                    print(
+                        f"  ERROR: project_output_schema_version {v} is newer than supported "
+                        f"({CURRENT_PROJECT_OUTPUT_SCHEMA_VERSION}); upgrade py-pva",
+                        file=sys.stderr,
+                    )
+                if "output_schema_version" in payload:
+                    run_schema_v = _maybe_int(payload.get("output_schema_version", 0)) or 0
+                    print(f"  run_output_schema_version: {run_schema_v}")
+            elif kind != "gis":
                 if int(v) < MIN_SUPPORTED_OUTPUT_SCHEMA_VERSION:
                     ok = False
                     print(
@@ -869,7 +998,8 @@ def main(argv: list[str] | None = None) -> None:
             )
 
         try:
-            result = run(cfg, seed=args.seed, workers=int(args.workers))
+            progress = _make_progress_printer() if bool(getattr(args, "progress", False)) else None
+            result = run(cfg, seed=args.seed, workers=int(args.workers), progress=progress)
             out_dir = write_outputs(
                 cfg,
                 result,
@@ -949,6 +1079,9 @@ def main(argv: list[str] | None = None) -> None:
         rows: list[dict[str, object]] = []
         risk_tables: dict[str, pd.DataFrame] = {}
         time_units: list[str] = []
+        progress_printer = (
+            _make_progress_printer() if bool(getattr(args, "progress", False)) else None
+        )
 
         for name, cfg_path in zip(scenario_names, cfg_paths, strict=True):
             try:
@@ -964,7 +1097,23 @@ def main(argv: list[str] | None = None) -> None:
 
             try:
                 seed_override = args.seed if args.independent_seeds else common_seed
-                result = run(cfg, seed=seed_override, workers=int(args.workers))
+
+                def _scenario_progress(ev: ProgressEvent, scenario: str = name) -> None:
+                    if progress_printer is None:
+                        return
+                    progress_printer(
+                        ProgressEvent(
+                            kind=ev.kind,
+                            message=ev.message,
+                            current=ev.current,
+                            total=ev.total,
+                            replicate=ev.replicate,
+                            scenario=scenario,
+                        )
+                    )
+
+                progress = _scenario_progress if progress_printer is not None else None
+                result = run(cfg, seed=seed_override, workers=int(args.workers), progress=progress)
                 scenario_dir = scenarios_dir / name
                 write_outputs(
                     cfg,
@@ -1656,12 +1805,16 @@ def main(argv: list[str] | None = None) -> None:
                 raise SystemExit(2) from exc
 
             try:
+                progress = (
+                    _make_progress_printer() if bool(getattr(args, "progress", False)) else None
+                )
                 out_dir = run_project(
                     proj,
                     args.out,
                     overwrite=args.overwrite,
                     seed=args.seed,
                     workers=args.workers,
+                    progress=progress,
                 )
             except ProjectConfigError as exc:
                 print(str(exc), file=sys.stderr)
@@ -1707,6 +1860,14 @@ def main(argv: list[str] | None = None) -> None:
                     patch_prefix=str(args.patch_prefix),
                     scenario_id=str(args.scenario_id),
                     copy_inputs=bool(args.copy_inputs),
+                    k_aggregation=cast(
+                        KAggregationMode,
+                        {
+                            "sum": "sum_over_cells",
+                            "mean": "mean_over_cells",
+                            "area_weighted": "area_weighted_sum",
+                        }[str(getattr(args, "k_aggregation", "sum"))],
+                    ),
                 )
             except (GISInputError, ProjectConfigError, ConfigError) as exc:
                 print(str(exc), file=sys.stderr)

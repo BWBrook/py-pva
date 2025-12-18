@@ -79,17 +79,30 @@ reporting:
 `pva project run … --out <DIR>` writes a single report folder suitable for a GUI to consume:
 
 - `project.normalized.yaml`: normalized snapshot of the project file (for auditability).
-- `project_metadata.json`: schema + version metadata for the project run.
+- `project_metadata.json`: schema + version metadata for the project run (includes `project_output_schema_version`).
 - `project_scenarios.json`: one-row-per-scenario summary extracted from scenario run outputs.
 - `scenarios/<scenario_id>/…`: standard per-scenario run output folders (same contract as `pva run`).
 - `compare/…`: a standard compare report folder (same contract as `pva compare`, derived from the scenario folders).
 - `sweeps/<sweep_id>/…`: sweep report folders (same contract as `pva sweep`).
 - `gsa/<gsa_id>/…`: GSA report folders (same contract as `pva gsa`).
 
+### Resume / caching behavior
+
+When you re-run the same project into the same output folder (with `--overwrite`), py-pva will **reuse** existing
+per-scenario run folders when the expected `config_hash` matches.
+
+Notes:
+
+- The config hash includes the resolved seed actually used. Passing `pva project run … --seed <X>` makes reuse
+  deterministic and is recommended for fair comparisons.
+- If the scenario config file does not set a seed and you do not pass `--seed`, py-pva treats an existing run folder as
+  canonical and reuses its recorded `base_seed` on subsequent runs into the same output folder.
+- Reuse status is recorded in `project_metadata.json` under `scenario_runs[].reused`.
+
 ## Migration guarantees (project files)
 
 - `pva project migrate` is deterministic and safe to run repeatedly (idempotent on already-current files).
-- The supported window is currently **v1 only** (this is a new format; it will evolve post‑1.0).
+- The supported **project file schema** window is currently **v1 only** (this is a new format).
 
 ## Limitations
 

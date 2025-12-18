@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .api import load_config, run, write_outputs
+from .progress import ProgressCallback
 from .report_pack import ReportPackError, build_html_report
 
 
@@ -30,9 +31,11 @@ class DesktopRunResult:
     html_dir: Path | None = None
 
 
-def run_desktop_job(opts: DesktopRunOptions) -> DesktopRunResult:
+def run_desktop_job(
+    opts: DesktopRunOptions, *, progress: ProgressCallback | None = None
+) -> DesktopRunResult:
     cfg = load_config(opts.config_path)
-    result = run(cfg, seed=opts.seed, workers=int(opts.workers))
+    result = run(cfg, seed=opts.seed, workers=int(opts.workers), progress=progress)
     run_dir = write_outputs(
         cfg,
         result,

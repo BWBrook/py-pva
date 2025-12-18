@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import shutil
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -12,8 +13,14 @@ import yaml
 from ._version import __version__
 from .api import run as run_pva
 from .api import write_outputs as write_run_outputs
-from .config import ConfigError, load_config
-from .output_contract import CURRENT_OUTPUT_SCHEMA_VERSION
+from .config import ConfigError, PVAConfig, load_config
+from .output_contract import CURRENT_OUTPUT_SCHEMA_VERSION, required_run_files
+from .progress import ProgressCallback, ProgressEvent
+from .project_output_contract import (
+    CURRENT_PROJECT_OUTPUT_SCHEMA_VERSION,
+    MIN_SUPPORTED_PROJECT_OUTPUT_SCHEMA_VERSION,
+    required_project_root_files,
+)
 from .quasi_extinction import quasi_extinction_from_summary
 from .report_pack import ReportPackError, build_html_report, build_pdf_report
 
@@ -347,15 +354,120 @@ def write_project(project: PVAProject, out_path: str | Path, *, overwrite: bool)
 
 
 def write_project_outputs_metadata(out_dir: Path, *, project: PVAProject) -> None:
-    payload = {
+    write_project_outputs_metadata_full(out_dir, project=project, scenario_runs=[])
+
+
+def write_project_outputs_metadata_full(
+    out_dir: Path,
+    *,
+    project: PVAProject,
+    scenario_runs: list[dict[str, object]],
+    seed_override: int | None = None,
+    workers_override: int | None = None,
+) -> None:
+    payload: dict[str, object] = {
         "package_version": __version__,
         "project_schema_version": int(project.project_schema_version),
-        "project_output_schema_version": 1,
+        "project_output_schema_version": int(CURRENT_PROJECT_OUTPUT_SCHEMA_VERSION),
         "output_schema_version": int(CURRENT_OUTPUT_SCHEMA_VERSION),
+        "scenario_runs": scenario_runs,
     }
+    if seed_override is not None:
+        payload["seed_override"] = int(seed_override)
+    if workers_override is not None:
+        payload["workers_override"] = int(workers_override)
     (out_dir / "project_metadata.json").write_text(
         json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
+
+
+def _read_run_metadata(run_dir: Path) -> dict[str, object] | None:
+    path = run_dir / "run_metadata.json"
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _read_project_metadata(out_dir: Path) -> dict[str, object] | None:
+    path = out_dir / "project_metadata.json"
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _maybe_int(value: object) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    if isinstance(value, str):
+        try:
+            return int(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _project_output_schema_version(meta: dict[str, object]) -> int:
+    raw = meta.get("project_output_schema_version", 0)
+    return _maybe_int(raw) or 0
+
+
+def validate_project_outputs_dir(out_dir: Path) -> None:
+    """Validate that `out_dir` is a supported project outputs folder."""
+    meta = _read_project_metadata(out_dir)
+    if meta is None:
+        raise ProjectRunError(
+            f"Not a project outputs folder (missing project_metadata.json): {out_dir}"
+        )
+
+    v = _project_output_schema_version(meta)
+    if not (
+        MIN_SUPPORTED_PROJECT_OUTPUT_SCHEMA_VERSION <= v <= CURRENT_PROJECT_OUTPUT_SCHEMA_VERSION
+    ):
+        raise ProjectRunError(
+            f"Unsupported project output schema version {v} "
+            f"(supported {MIN_SUPPORTED_PROJECT_OUTPUT_SCHEMA_VERSION}.."
+            f"{CURRENT_PROJECT_OUTPUT_SCHEMA_VERSION})"
+        )
+
+    for name in required_project_root_files(v):
+        if not (out_dir / name).exists():
+            raise ProjectRunError(f"Invalid project outputs folder (missing {name}): {out_dir}")
+
+
+def _resolved_config_for_run(cfg: PVAConfig, *, seed_override: int | None) -> PVAConfig:
+    """Mirror `pypva.api.run` resolution without running the simulation."""
+    resolved = cfg.resolved_seed()
+    if seed_override is not None:
+        resolved = dataclasses.replace(
+            resolved,
+            simulation=dataclasses.replace(resolved.simulation, seed=int(seed_override)),
+        )
+    resolved.validate()
+    return resolved
+
+
+def _run_dir_matches_expected_config(run_dir: Path, *, expected_hash: str) -> bool:
+    meta = _read_run_metadata(run_dir)
+    if meta is None:
+        return False
+    if str(meta.get("config_hash", "")) != str(expected_hash):
+        return False
+    out_v = _maybe_int(meta.get("output_schema_version", 0)) or 0
+    return all((run_dir / name).exists() for name in required_run_files(out_v))
 
 
 def template_project_yaml() -> str:
@@ -425,15 +537,30 @@ def run_project(
     overwrite: bool,
     seed: int | None,
     workers: int | None,
+    progress: ProgressCallback | None = None,
 ) -> Path:
     """Run a multi-scenario project end-to-end and write a structured output folder."""
 
     out_dir = Path(out_dir).resolve()
     _ensure_output_dir(out_dir, overwrite=overwrite)
 
+    def _emit(ev: ProgressEvent) -> None:
+        if progress is None:
+            return
+        try:
+            progress(ev)
+        except Exception:
+            return
+
     # Write metadata + a normalized project snapshot for auditability.
     (out_dir / "project.normalized.yaml").write_text(project.normalized_yaml(), encoding="utf-8")
-    write_project_outputs_metadata(out_dir, project=project)
+    write_project_outputs_metadata_full(
+        out_dir,
+        project=project,
+        scenario_runs=[],
+        seed_override=seed,
+        workers_override=workers,
+    )
 
     scenarios_dir = out_dir / "scenarios"
     scenarios_dir.mkdir(parents=True, exist_ok=True)
@@ -441,23 +568,86 @@ def run_project(
     scenario_out_dirs: dict[str, Path] = {}
     scenario_rows: list[dict[str, object]] = []
 
-    # --- Run scenarios ---
-    for s in project.scenarios:
+    # --- Run scenarios (with caching/resume) ---
+    _emit(
+        ProgressEvent(
+            kind="project_start",
+            total=len(project.scenarios),
+            message="Project started",
+        )
+    )
+    for idx, s in enumerate(project.scenarios, start=1):
+        _emit(
+            ProgressEvent(
+                kind="project_scenario_start",
+                scenario=s.id,
+                current=idx,
+                total=len(project.scenarios),
+                message=f"Scenario {s.id} started",
+            )
+        )
         cfg_path = project.resolve_path(s.config)
         cfg = load_config(cfg_path)
 
-        effective_seed = seed if seed is not None else s.seed
         effective_workers = int(workers) if workers is not None else int(project.execution.workers)
-
-        result = run_pva(cfg, seed=effective_seed, workers=effective_workers)
         run_out = scenarios_dir / s.id
-        run_out = write_run_outputs(
-            cfg,
-            result,
-            run_out,
-            overwrite=True,
-            make_plots=not bool(project.reporting.no_plots),
-        )
+
+        requested_seed: int | None
+        if seed is not None:
+            requested_seed = int(seed)
+        elif s.seed is not None:
+            requested_seed = int(s.seed)
+        else:
+            requested_seed = None
+
+        # Resume semantics: when no explicit seed is requested, treat an existing run folder as
+        # canonical and reuse its base seed so re-running a project into the same output dir is
+        # deterministic by default.
+        resume_seed = requested_seed
+        if resume_seed is None and run_out.exists():
+            prev_meta = _read_run_metadata(run_out)
+            if prev_meta is not None:
+                seed_val = _maybe_int(prev_meta.get("base_seed", None))
+                if seed_val is not None:
+                    resume_seed = seed_val
+
+        expected_cfg = _resolved_config_for_run(cfg, seed_override=resume_seed)
+        expected_hash = expected_cfg.config_hash()
+
+        reused = False
+        if run_out.exists() and _run_dir_matches_expected_config(
+            run_out, expected_hash=expected_hash
+        ):
+            reused = True
+        else:
+            # Clear mismatched/partial folders so the output dir is never a mix of multiple runs.
+            if run_out.exists():
+                shutil.rmtree(run_out)
+                # Best-effort guardrail to make "reused vs rerun" distinguishable in tests/logs.
+                time.sleep(0.001)
+
+            def _scenario_progress(ev: ProgressEvent, scenario: str = s.id) -> None:
+                _emit(
+                    ProgressEvent(
+                        kind=ev.kind,
+                        message=ev.message,
+                        current=ev.current,
+                        total=ev.total,
+                        replicate=ev.replicate,
+                        scenario=scenario,
+                    )
+                )
+
+            result = run_pva(
+                cfg, seed=resume_seed, workers=effective_workers, progress=_scenario_progress
+            )
+            run_out = write_run_outputs(
+                cfg,
+                result,
+                run_out,
+                overwrite=True,
+                make_plots=not bool(project.reporting.no_plots),
+            )
         scenario_out_dirs[s.id] = run_out
 
         summary = json.loads((run_out / "summary.json").read_text(encoding="utf-8"))
@@ -484,7 +674,17 @@ def run_project(
                 "mean_time_to_quasi_extinction": float(
                     summary.get("mean_time_to_quasi_extinction", float("nan"))
                 ),
+                "reused": bool(reused),
             }
+        )
+        _emit(
+            ProgressEvent(
+                kind="project_scenario_done",
+                scenario=s.id,
+                current=idx,
+                total=len(project.scenarios),
+                message=f"Scenario {s.id} {'reused' if reused else 'complete'}",
+            )
         )
 
         # Optional per-scenario manager report packs (run outputs only).
@@ -515,6 +715,23 @@ def run_project(
                 ) from None
 
     _write_json(out_dir / "project_scenarios.json", scenario_rows)
+    write_project_outputs_metadata_full(
+        out_dir,
+        project=project,
+        scenario_runs=[
+            {
+                "scenario": str(row.get("scenario", "")),
+                "config_file": str(row.get("config_file", "")),
+                "scenario_dir": str(row.get("scenario_dir", "")),
+                "config_hash": str(row.get("config_hash", "")),
+                "base_seed": _maybe_int(row.get("base_seed", 0)) or 0,
+                "reused": bool(row.get("reused", False)),
+            }
+            for row in scenario_rows
+        ],
+        seed_override=seed,
+        workers_override=workers,
+    )
 
     # --- Compare (built from existing scenario run folders; no re-simulation) ---
     if project.compare.enabled:
@@ -726,6 +943,14 @@ def run_project(
         except SystemExit as exc:  # pragma: no cover
             raise ProjectRunError(f"gsa {g.id!r} failed (exit {exc.code})") from None
 
+    _emit(
+        ProgressEvent(
+            kind="project_done",
+            current=len(project.scenarios),
+            total=len(project.scenarios),
+            message="Project complete",
+        )
+    )
     return out_dir
 
 

@@ -3,6 +3,9 @@
 Last updated: 2025-12-18
 
 Entries:
+- 2025-12-18_wp303-gis-semantics-validation.md
+- 2025-12-18_wp301-progress-events-streaming.md
+- 2025-12-18_wp300-project-output-contract-and-resume.md
 - 2025-12-18_wp206-1.0.0-finalization.md
 - 2025-12-18_wp205-scientific-defensibility.md
 - 2025-12-18_wp204-doctor-and-explain-ux.md

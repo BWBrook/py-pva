@@ -7,6 +7,7 @@ from ._version import __version__
 from .config import ConfigError, PVAConfig
 from .config import load_config as _load_config
 from .io.export import write_run_outputs
+from .progress import ProgressCallback
 from .result import PVAResult
 from .simulation import run_simulation
 
@@ -19,7 +20,13 @@ def validate_config(config: PVAConfig) -> None:
     config.validate()
 
 
-def run(config: PVAConfig, *, seed: int | None = None, workers: int | None = None) -> PVAResult:
+def run(
+    config: PVAConfig,
+    *,
+    seed: int | None = None,
+    workers: int | None = None,
+    progress: ProgressCallback | None = None,
+) -> PVAResult:
     cfg = config.resolved_seed()
     if seed is not None:
         cfg = dataclasses.replace(cfg, simulation=dataclasses.replace(cfg.simulation, seed=seed))
@@ -28,7 +35,7 @@ def run(config: PVAConfig, *, seed: int | None = None, workers: int | None = Non
     cfg_hash = cfg.config_hash()
     base_seed = int(cfg.simulation.seed) if cfg.simulation.seed is not None else 0
 
-    sim = run_simulation(cfg, workers=workers)
+    sim = run_simulation(cfg, workers=workers, progress=progress)
     metadata = PVAResult.build_metadata(
         schema_version=cfg.schema_version,
         package_version=__version__,
