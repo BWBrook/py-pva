@@ -1016,3 +1016,26 @@ Validation:
 
 **Rationale:** GIS ingestion is easy to misuse if aggregation assumptions are implicit. Making aggregation explicit,
 recorded, and guarded by alignment checks improves scientific interpretability and prevents “looks fine but wrong” runs.
+
+## 2025-12-18 — Desktop packaging via PyInstaller (WP-302)
+
+**Decision:** Implement experimental “download-and-run” desktop bundles using **PyInstaller**, with build tooling and CI
+artefacts, while keeping the core library installable without desktop tooling.
+
+Design choices:
+
+- Desktop build tooling is isolated under a separate dependency group:
+  - `dependency-groups.desktop` includes `pyinstaller` and `pyinstaller-hooks-contrib`.
+- Build outputs are produced by a single cross-platform script:
+  - `scripts/build_desktop_bundle.py` builds both:
+    - `pva` (CLI; console)
+    - `pva-desktop` (Tk UI; windowed)
+  - The script writes a zip bundle and a `bundle_metadata.json` for auditability.
+- CI uses a dedicated workflow:
+  - `.github/workflows/desktop-build.yml` runs on `workflow_dispatch` and on tag pushes (`v*`), and uploads artefacts.
+  - The main CI quality gates remain fast and unchanged; desktop packaging is not required for every PR.
+
+**Rationale:** For adoption by students and practitioners, “no Python install required” is a major UX improvement.
+PyInstaller is the fastest path to produce distributable binaries while we continue to iterate on UX. Keeping the
+desktop build dependencies and CI workflow separate prevents desktop packaging concerns from destabilizing the core
+library/test gates.

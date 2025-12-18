@@ -250,7 +250,7 @@ Long runs are usable without “is it stuck?” anxiety.
 ---
 
 ## WP-302 — Desktop packaging (real app artefacts)
-- [ ] Turn the desktop spike into distributable installers.
+- [x] Turn the desktop spike into distributable installers.
 
 **Outcome**
 A practitioner can download and run without installing Python.

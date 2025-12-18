@@ -28,7 +28,7 @@ The UI lets you:
 
 - select a YAML config,
 - select an output directory,
-- run the simulation (with an indeterminate progress indicator),
+- run the simulation (with a determinate progress bar driven by simulation events),
 - open the output folder,
 - optionally build and open a static HTML report.
 
@@ -45,6 +45,46 @@ Outputs are the same standardized artefacts produced by `pva run`:
 
 - The UI is intentionally minimal (no advanced validation wizard, no scenario builder yet).
 - It uses Tkinter; on some Linux installs you may need to install the system Tk package (e.g., `python3-tk`).
-- “Progress” is currently an indeterminate spinner because the simulation core does not expose per-replicate progress
-  callbacks yet.
+- Desktop packaging is experimental (see below); binaries are produced for convenience, not as a long-term installer
+  strategy.
 
+## Desktop packaging (experimental; PyInstaller)
+
+WP-302 turns the desktop spike into a **download-and-run** app bundle so that non-Python users can run py-pva without
+installing Python.
+
+### Build locally
+
+Prerequisites:
+
+- Python 3.12
+- `uv`
+- A Python build that includes Tk (Linux users may need the system package `python3-tk`)
+
+Steps:
+
+```bash
+uv sync --frozen --group desktop
+uv run python scripts/build_desktop_bundle.py --out artefacts/wp302_desktop_bundle_local --overwrite
+```
+
+This writes:
+
+- a `py-pva_desktop_<os>_v<version>_g<sha>_<date>.zip` bundle under the output folder
+- `bundle_metadata.json` describing what was built
+
+The ZIP contains both:
+
+- `pva` (CLI executable folder)
+- `pva-desktop` (desktop executable folder or `.app` bundle on macOS)
+
+### CI artefacts (Windows/macOS)
+
+The repo includes a dedicated workflow: `.github/workflows/desktop-build.yml`.
+
+It runs on:
+
+- manual trigger (`workflow_dispatch`)
+- version tags (`v*`)
+
+and uploads the built bundles as GitHub Action artefacts.

@@ -46,6 +46,10 @@ dev = [
   "types-PyYAML>=6.0.0",
   "mkdocs>=1.6.1",
 ]
+desktop = [
+  "pyinstaller>=6.0.0",
+  "pyinstaller-hooks-contrib>=2024.1",
+]
 
 [tool.setuptools]
 package-dir = { "" = "src" }
