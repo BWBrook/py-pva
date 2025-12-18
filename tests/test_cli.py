@@ -82,6 +82,44 @@ def test_cli_init_validate_run(tmp_path, capsys) -> None:
         assert key in meta
 
 
+def test_cli_doctor_runs(tmp_path: Path, capsys) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+
+    out_dir = tmp_path / "out"
+    cli.main(["run", str(cfg_path), "--out", str(out_dir), "--no-plots"])
+    capsys.readouterr()
+
+    cli.main(
+        [
+            "doctor",
+            "--config",
+            str(cfg_path),
+            "--output-dir",
+            str(out_dir),
+        ]
+    )
+    captured = capsys.readouterr()
+    assert "py-pva version" in captured.out
+    assert "config schema support" in captured.out
+    assert "output schema support" in captured.out
+    assert "config:" in captured.out
+    assert "output_dir:" in captured.out
+    assert captured.out.strip().endswith("OK")
+
+
+def test_cli_explain_prints_key_fields(tmp_path: Path, capsys) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+
+    cli.main(["explain", str(cfg_path)])
+    captured = capsys.readouterr()
+    assert "simulation:" in captured.out
+    assert "quasi_extinction:" in captured.out
+    assert "density_dependence.kind" in captured.out
+    assert "actions:" in captured.out
+
+
 def test_reproducible_outputs(tmp_path) -> None:
     cfg_path = tmp_path / "config.yaml"
     _write_small_config(cfg_path)

@@ -31,11 +31,30 @@ pva pdf results/example_run --out results/example_run_report.pdf
 pva html results/example_run --out results/example_run_report_html
 ```
 
+## Troubleshooting / sanity checks
+
+For quick environment and compatibility checks (offline; no simulation):
+
+```bash
+pva doctor
+pva doctor --config example_params.yaml --output-dir results/example_run
+```
+
+To see the key semantics implied by a config (offline; no simulation):
+
+```bash
+pva explain example_params.yaml
+```
+
 ## Where to go next
 
 - `docs/config_reference.md` — YAML config fields and validation rules
 - `docs/interpretation.md` — how to interpret outputs (quasi-extinction)
+- `docs/cookbook/` — practitioner vignettes (quickstart, compare, sweep, metapop, actions, genetics)
+- `docs/teaching/` — offline teaching pack (labs + glossary)
 - `docs/roadmap.md` — what is in-scope for the current milestone
 - `docs/architecture.md` — how the package is structured
 - `docs/workflow.md` — required verification (tests + artefact inspection)
+- `docs/release_process.md` — how 1.0 RC/final releases are cut (and what is stable vs experimental)
+- `docs/citing.md` — how to cite py-pva (and how to record run provenance)
 - `docs/decisions.md` — non-trivial engineering decisions and rationale

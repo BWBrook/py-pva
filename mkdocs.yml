@@ -10,6 +10,26 @@ nav:
   - Config Reference: config_reference.md
   - Public API: public_api.md
   - Interpretation: interpretation.md
+  - Cookbook:
+      - Overview: cookbook/index.md
+      - "1) Quickstart risk screening": cookbook/01_quickstart_risk_screening.md
+      - "2) Manager workflow (PDF/HTML)": cookbook/02_manager_workflow_reports.md
+      - "3) Scenario comparison": cookbook/03_scenario_comparison.md
+      - "4) Parameter sweep": cookbook/04_parameter_sweep.md
+      - "5) Uncertainty vs variability": cookbook/05_uncertainty_vs_variability.md
+      - "6) Metapopulation with dispersal": cookbook/06_metapop_with_dispersal.md
+      - "7) Synchrony + regional catastrophes": cookbook/07_synchrony_regional_catastrophes.md
+      - "8) Harvest impact": cookbook/08_harvest_impact.md
+      - "9) Supplementation impact": cookbook/09_supplementation_impact.md
+      - "10) Allee effects": cookbook/10_allee_effects.md
+      - "11) Genetics toggle": cookbook/11_genetics_toggle.md
+  - Teaching:
+      - Overview: teaching/index.md
+      - Glossary: teaching/glossary.md
+      - "Lab 1: Deterministic vs stochastic": teaching/lab01_deterministic_vs_stochastic.md
+      - "Lab 2: Parameter sweep": teaching/lab02_parameter_sweep.md
+      - "Lab 3: Metapopulation dispersal": teaching/lab03_metapop_dispersal.md
+      - "Lab 4: Actions + audit": teaching/lab04_actions_and_audit.md
   - Product Brief: product_brief.md
   - Architecture: architecture.md
   - Validation: validation.md
@@ -20,8 +40,10 @@ nav:
   - Project Files: project_files.md
   - GIS Ingestion: gis_ingestion.md
   - Workflow: workflow.md
+  - Citing: citing.md
   - Roadmap: roadmap.md
   - Decisions: decisions.md
+  - Release Process: release_process.md
   - Release Checklist: release_checklist.md
   - Project State (2025-12-14): project_state_14-dec-2025.md
   - Questions for Human: questions_for_human.md

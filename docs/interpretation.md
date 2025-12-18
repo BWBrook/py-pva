@@ -211,6 +211,15 @@ If you configure management actions (`model.actions`), the output directory incl
 
 This file is a tidy table of **what interventions actually happened**, per replicate and time step.
 
+Timing note:
+
+- Actions are applied at the **start** of a time step (before demography).
+- `time_step = 0` actions are applied to the initial state **before** `generation = 0` is recorded.
+- For `time_step >= 1`, `generation = time_step` is recorded after demography; the action log tells you what was applied
+  on the way to that recorded state.
+
+For full details, see the ordering specification in `docs/validation.md`.
+
 Columns:
 
 - `replicate`: replicate index (0-based)

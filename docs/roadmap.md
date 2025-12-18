@@ -1,10 +1,15 @@
-# Roadmap — 1.0 Stabilization + Post‑1.0 Platform Work
+# Roadmap — 1.0 Release + Practitioner Onboarding + Platform Hardening
 
-This roadmap is designed for the “Follow the roadmap” operating mode:
-the engineer agent selects the **highest-priority unchecked work package (WP)** and ships it end‑to‑end.
+This roadmap is built for the operating mode:
 
-We have already delivered the feature envelope up through the prior “0.9.x line”.
-The remaining work before 1.0 is **contracts, stability, and maintainability**.
+> “Follow the roadmap.”
+
+The engineer agent must pick the **first unchecked Work Package (WP)** in the Priority Queue and ship it end-to-end (code/tests/docs/artefacts), keeping CI green.
+
+We are now past the “capability accumulation” phase. The priority is:
+- ship a credible 1.0 release line (RC → final),
+- make the tool usable by naïve practitioners and students,
+- harden the platform features (project/desktop/GIS) without destabilizing the core.
 
 ---
 
@@ -12,330 +17,281 @@ The remaining work before 1.0 is **contracts, stability, and maintainability**.
 
 When instructed to follow the roadmap:
 
-1) Pick the first unchecked WP in the Priority Queue.
+1) Pick the **first unchecked WP** in the Priority Queue.
 2) Implement end-to-end:
-   - code + tests
-   - docs updates
-   - artefact review cycle + log entry
-   - update `docs/decisions.md` for non-trivial decisions
-3) Keep CI green.
+   - tests + docs + artefact review cycle
+   - decisions recorded in `docs/decisions.md` when non-trivial
+   - log entry in `docs/log/` describing evidence and sanity checks
+3) Keep CI green at all times.
 4) Mark WP complete.
-5) Do not ask the human questions unless blocked; decide defaults and record them.
+
+Do not ask the human questions unless blocked. If blocked, decide a default and record it.
 
 ---
 
 ## Work Package Definition of Done (WP‑DoD)
 
-A WP is done only when:
-
+A WP is “done” only when:
 - Acceptance criteria are met and tested.
-- Docs updated (as relevant):
-  - `docs/public_api.md`
-  - `docs/config_reference.md`
-  - `docs/interpretation.md`
-  - `docs/validation.md`
-  - `docs/performance.md`
+- Docs updated (at minimum where relevant):
+  - `docs/index.md` (discoverability)
+  - `docs/interpretation.md` (what outputs mean)
+  - `docs/config_reference.md` (schema + examples)
+  - `docs/output_contract.md` (if outputs change)
 - Artefact Review Cycle completed and logged:
   - wheel + sdist build
   - docs build
   - canonical artefacts under `artefacts/` demonstrating the WP
   - interpretation notes recorded in `docs/log/`
-- If config schema changes: bump schema version, migration updated, migration tests added.
-- If output schema changes: output contract updated + compatibility story implemented and tested.
+- If schema changes: bump schema version and migration tests.
+- If output structure changes: bump output schema version and reader tests.
 
 ---
 
-# Priority Queue — 1.0 Stabilization Line (do these in order)
+# Priority Queue — 1.0 release line (do these in order)
 
-## WP-090 — Public API freeze + backwards compatibility policy
-- [x] Implement a **versioned public API contract** and enforce it with tests.
+## WP-200 — Release line strategy (branching + version semantics)
+- [x] Define and implement a clean 1.0 release line without muddling dev work.
 
 **Outcome**
-External callers can rely on a stable set of library entrypoints without chasing internals.
-
-**Scope**
-- Define exactly what is “public and supported”:
-  - module(s)
-  - functions
-  - datatypes (including what fields are stable in result metadata)
-- Define a compatibility policy:
-  - what can change in patch/minor versions
-  - deprecation policy (timeline + warnings)
-- Add tests that lock public API surface (symbol list + smoke behaviors).
+A reader can answer: “What is 1.0?”, “What commit is it?”, “What’s experimental?”, “What’s stable?”
 
 **Acceptance criteria**
-- `docs/public_api.md` defines the stable API surface and compatibility policy.
-- Public API is available via a single stable import path (explicitly documented).
-- CI includes a “public API contract test” that fails if the surface changes unexpectedly.
-- Any intentionally breaking changes require:
-  - changelog entry
-  - a decision record
-  - version bump consistent with policy.
+- Document a release strategy in `docs/release_process.md`:
+  - release branch naming
+  - how RCs are produced
+  - how main continues after 1.0
+- Decide and document what is **Stable vs Experimental** in 1.0:
+  - core CLI and library API (stable)
+  - plugins (stable interface, but optional ecosystem)
+  - desktop/project/GIS features (default: experimental unless explicitly stabilized)
+- Implement repo structure needed for this strategy (engineer chooses approach):
+  - either release branches, or
+  - tags + protected workflow + version discipline
 
 **Stop condition**
-Public API changes are now deliberate, reviewable events rather than accidents.
+A human can cut a 1.0 RC without guesswork.
 
 ---
 
-## WP-091 — Config schema stability policy + migration guarantees
-- [x] Make config stability explicit and enforceable.
+## WP-201 — 1.0.0rc1 candidate commit (version bump + changelog + artefacts)
+- [x] Produce a real 1.0.0rc1 candidate state.
 
 **Outcome**
-Practitioners can keep old configs and reliably migrate them forward.
-
-**Scope**
-- Define supported schema window:
-  - e.g., “1.0 supports schema versions >= X and <= CURRENT; older versions must migrate via `pva migrate`”
-- Formalize migration guarantees:
-  - deterministic migration
-  - migration preserves semantics (or explicitly flags semantic shifts)
-- Add migration fixtures and tests that lock in behavior.
+A single commit is “the RC”.
 
 **Acceptance criteria**
-- `docs/config_reference.md` includes:
-  - schema version policy
-  - supported versions policy
-  - migration guarantees + limitations
-- `pva migrate` is treated as stable, documented functionality.
-- Tests cover:
-  - migrating a representative config from each supported legacy schema
-  - rejection of newer-than-supported configs
-  - idempotence of migrating an already-current config.
+- Bump version to `1.0.0rc1` using the repo’s tooling.
+- Update `CHANGELOG.md` with a coherent RC entry:
+  - what’s in 1.0
+  - what’s explicitly experimental
+  - any migration notes
+- Ensure release artefact build is clean (wheel/sdist + docs).
+- Produce canonical artefacts under `artefacts/rc1_acceptance/`:
+  - run
+  - compare
+  - sweep
+  - gsa
+  - (optional) metapop run
+- Add a single scripted “RC acceptance runner” that regenerates these artefacts deterministically.
 
 **Stop condition**
-Config evolution is now “safe by design”, not “works until it doesn’t”.
+A maintainer could tag rc1 immediately after reviewing artefacts.
 
 ---
 
-## WP-092 — Output contract v1 + backwards-compatible readers
-- [x] Treat run outputs as a stable, versioned data product.
+## WP-202 — Practitioner onboarding pack v1 (cookbook + vignettes)
+- [x] Make the package usable by naïve users without tribal knowledge.
 
 **Outcome**
-Old run folders remain readable and reportable after upgrades.
+A conservation manager can follow a short guide and get interpretable results.
 
 **Scope**
-- Define an explicit **output schema version** (separate from config schema).
-- Add compatibility logic in the run-output reader(s) so:
-  - old run folders can still be loaded
-  - missing artefacts are handled with helpful errors
-- Document required/optional artefacts per output version.
+Create a docs section: `docs/cookbook/` with short vignettes.
 
 **Acceptance criteria**
-- `run_metadata.json` (or equivalent) includes `output_schema_version`.
-- `pva report`, `pva pdf`, `pva html` work on older output folders within the supported window.
-- Docs define:
-  - required artefacts for a run
-  - required artefacts for a compare/sweep/gsa report
-  - compatibility window and failure modes.
-- Tests include at least one archived “older output folder” fixture exercised by readers.
+- At least 10 vignettes, each with:
+  - plain-language goal
+  - the config used (from `examples/` or generated)
+  - one command to run
+  - what artefacts to look at
+  - a short interpretation section (“what does this mean?”)
+- Mandatory vignette topics:
+  1) quickstart single-pop risk screening
+  2) scenario comparison (intervention vs baseline)
+  3) parameter sweep (“what lever matters?”)
+  4) uncertainty vs variability (epistemic vs process)
+  5) metapopulation with dispersal
+  6) catastrophe correlation / synchrony example
+  7) harvest impact
+  8) supplementation impact
+  9) Allee effect example
+  10) genetics toggle example + interpretation caveats
+- MkDocs nav updated so these are easy to find.
+- Include “manager workflow” pages: run → report → pdf/html.
 
 **Stop condition**
-Outputs are now a stable interface suitable for GUIs and long-lived studies.
+A reader can run the cookbook end-to-end and understand outputs.
 
 ---
 
-## WP-093 — Internal modularization (de-risk the monoliths)
-- [x] Refactor large modules into maintainable submodules with stable internal interfaces.
+## WP-203 — Student teaching pack (labs + exercises)
+- [x] Provide teaching-ready materials that can be run offline.
 
 **Outcome**
-The codebase becomes easier to extend without regressions.
-
-**Scope**
-Split along responsibility lines (example target decomposition, engineer chooses exact layout):
-- config:
-  - schema dataclasses
-  - validation
-  - migration
-  - template generation
-- simulation:
-  - single-pop runner
-  - metapop runner
-  - RNG/seed policy utilities
-  - parallel execution harness
-  - event logging utilities
-- cli:
-  - command registration by submodule (keep argparse if preferred)
+A course can use py-pva without bespoke instructor scaffolding.
 
 **Acceptance criteria**
-- No user-facing behavior changes without explicit doc + changelog note.
-- All tests pass unchanged (or updated only where behavior is intentionally clarified).
-- MyPy remains clean.
-- New structure is documented in `docs/architecture.md`.
+- A `docs/teaching/` section with:
+  - 3–5 structured lab exercises
+  - expected qualitative outcomes (not exact numbers)
+  - questions/prompts for students
+- Provide pre-generated artefacts for labs under `artefacts/teaching/` so students can compare.
+- Include a short glossary page defining key PVA terms as used in py-pva.
 
 **Stop condition**
-Key files are no longer multi-thousand-line “do everything” scripts.
+A TA can deliver a lab with minimal setup.
 
 ---
 
-## WP-094 — Reproducibility policy + cross-platform runtime smoke
-- [x] Make reproducibility guarantees explicit and verify runtime across OS.
+## WP-204 — “Doctor / explain” UX for non-technical users
+- [x] Reduce user confusion and support load.
 
 **Outcome**
-We stop pretending PNGs are bit-identical everywhere and instead guarantee the right things.
-
-**Scope**
-- Define reproducibility policy in docs:
-  - what is guaranteed bitwise (CSV/JSON)
-  - what is guaranteed semantically (plots)
-  - parallel vs serial equivalence definition
-- Add CI runtime smoke (tiny run) on Linux/macOS/Windows:
-  - must complete successfully
-  - must produce required artefacts
-  - numeric summaries must match expected ranges (not exact floats across OS unless proven).
+Users get actionable errors and sanity hints.
 
 **Acceptance criteria**
-- `docs/workflow.md` and/or `docs/interpretation.md` contains the policy.
-- CI includes a minimal `pva run` smoke on all OS targets (very small settings).
-- Determinism tests focus on numeric artefacts; plots are excluded or compared by stable metadata-free approach if implemented.
+- Add a CLI command (or subcommand) that:
+  - validates environment and dependencies (offline)
+  - confirms matplotlib/pandas/numpy versions satisfy requirements
+  - checks config schema and output contract versions
+- Add `pva explain config.yaml` (or equivalent) that prints:
+  - resolved time step unit
+  - quasi-extinction criterion used
+  - major stochasticity toggles
+  - K/density dependence mode
+  - management actions schedule summary (if present)
 
 **Stop condition**
-Reproducibility is now a credible promise, not a fragile party trick.
+Common “why did this happen?” questions are answered by the tool.
 
 ---
 
-## WP-095 — Plugin/extension points v1
-- [x] Introduce minimal, safe extension points.
+## WP-205 — Scientific defensibility pass (docs + tests)
+- [x] Make assumptions and semantics impossible to misread.
 
 **Outcome**
-py-pva becomes a platform: new actions/density/catastrophe types can be added without editing core.
-
-**Scope**
-Implement at least one extensibility mechanism (engineer decides the best fit):
-- Python entry points (recommended) OR
-- “plugin modules” referenced in config and imported dynamically
-
-Target extension categories:
-- density dependence functions
-- catastrophe event generators/types
-- management action types
+The tool is defendable in a methods section.
 
 **Acceptance criteria**
-- A documented plugin interface exists for at least one category.
-- A working in-repo example plugin is provided and tested.
-- Failure modes are friendly (clear errors if plugin not found / invalid).
-- Security stance is explicit: plugins are code execution; offline does not mean harmless.
+- Expand `docs/validation.md` and `docs/interpretation.md` with:
+  - explicit time-step event ordering (single + metapop)
+  - clear definition of quasi-extinction criterion (total vs sex-specific)
+  - explanation of how actions are applied and logged
+- Add at least 3 new “semantic invariants” tests:
+  - action schedules are applied exactly at documented times
+  - density dependence is applied exactly as documented
+  - observation error does not affect true trajectories (only observed)
+- Add a `CITATION.cff` file and a `docs/citing.md` page.
 
 **Stop condition**
-A third party can add a new action type without a core PR.
+Assumptions are explicit, test-backed, and citeable.
 
 ---
 
-## WP-096 — Release engineering for 1.0
-- [x] Make tagging/publishing routine and safe.
+## WP-206 — 1.0.0 finalization commit
+- [x] Prepare the final 1.0.0 state.
 
 **Outcome**
-A 1.0 release is reproducible, documented, and low-drama.
-
-**Scope**
-- Enforce changelog discipline:
-  - convert “Unreleased” into a proper rolling section
-  - add release sections with dates and content
-- Add release checklist steps that are executable/verifiable
-- Decide versioning path:
-  - move from dev versions → 1.0.0rc1 → 1.0.0
-- Ensure packaging metadata is complete (classifiers, urls, etc.)
+Everything is ready for the human maintainer to tag and publish 1.0.0.
 
 **Acceptance criteria**
-- `CHANGELOG.md` is structured and consistent.
-- `docs/release_checklist.md` covers:
-  - version bump
-  - tag
-  - build artefacts
-  - docs publish recipe
-  - verification steps
-- A `1.0.0rc1` (or equivalent) process is documented and testable.
+- Version bumped from rc1 → `1.0.0`.
+- Changelog updated with 1.0.0 date + contents.
+- Release checklist passes and is logged.
+- Final acceptance artefacts under `artefacts/1.0.0_acceptance/`.
 
 **Stop condition**
-We can cut a release without tribal knowledge.
+Human can tag `v1.0.0` with confidence.
 
 ---
 
-## WP-097 — 1.0.0rc1 → 1.0.0 stabilization pass
-- [x] Run a release-candidate hardening loop.
+# Priority Queue — Post‑1.0 platform hardening (start after 1.0.0)
+
+## WP-300 — Project output contract (versioned) + caching/resume
+- [ ] Make `pva project` outputs as stable as run outputs.
 
 **Outcome**
-1.0 is stable and defensible.
-
-**Scope**
-- Freeze public API and output contract.
-- Fix bugs found by:
-  - running the full example library end-to-end
-  - exercising report packs on multiple output types (run/compare/sweep/gsa/metapop)
-- Tighten docs for practitioner clarity (not more features).
+Projects become durable study artefacts.
 
 **Acceptance criteria**
-- A full “example library run” script exists (or documented manual procedure).
-- At least one “manager workflow” is validated end-to-end:
-  - init → run → report → pdf/html
-  - compare → report → pdf/html
-- CI green.
-- No open “P0/P1” bugs.
-
-**Stop condition**
-Tag 1.0.0.
+- Define `project_output_schema_version` and a compatibility window.
+- Readers/reporters work on older project outputs.
+- Add caching/resume:
+  - if a scenario already exists and matches config hash, skip or reuse
+  - record reuse in project metadata
+- Tests cover resume behavior and contract versioning.
 
 ---
 
-# Post‑1.0 Priority Queue (Phase 2 and beyond)
-
-## WP-100 — Desktop wrapper spike
-- [x] Build a minimal desktop runner/viewer.
+## WP-301 — Progress/events streaming (CLI + desktop + project)
+- [ ] Provide a unified progress mechanism for GUIs and CLI.
 
 **Outcome**
-Non-technical users can run configs and open results without a terminal.
+Long runs are usable without “is it stuck?” anxiety.
 
 **Acceptance criteria**
-- Select config → run → show progress → open plots/report
-- Uses output contract (no special internal hooks)
-- Offline-first
+- Add a progress callback/event stream interface to the simulation runner(s).
+- CLI uses it for progress output (quiet by default; opt-in verbosity).
+- Desktop uses it for a progress bar and status text.
+- Project runner uses it to report scenario-level progress.
+- Deterministic behavior preserved (progress reporting must not alter ordering/RNG).
 
 ---
 
-## WP-101 — Project files (multi-scenario studies)
-- [x] Define a GUI-friendly “project” format.
+## WP-302 — Desktop packaging (real app artefacts)
+- [ ] Turn the desktop spike into distributable installers.
 
 **Outcome**
-A single file can define scenarios, sweeps, uncertainty, and reporting outputs.
+A practitioner can download and run without installing Python.
 
 **Acceptance criteria**
-- Project file schema + migration
-- CLI can run a project file end-to-end
-- Output folders are structured predictably for a GUI
+- Provide packaging scripts (e.g., PyInstaller) for Windows and macOS.
+- Document a build recipe and produce artefacts in CI (where feasible).
+- Keep core library installable without desktop tooling.
+- Desktop remains clearly labeled experimental unless explicitly stabilized.
 
 ---
 
-## WP-102 — GIS ingestion spike
-- [x] Minimal offline GIS-to-patches pipeline.
-
-**Outcome**
-Turn habitat rasters into patch definitions and K time series.
+## WP-303 — GIS ingestion semantics + validation expansion
+- [ ] Make GIS ingestion scientifically interpretable and harder to misuse.
 
 **Acceptance criteria**
-- Simple input format supported first (documented)
-- Output is a generated project/config + patch files
-- Explicit limitations; treat as spike until validated
+- Document K aggregation semantics explicitly (sum/mean/area-weighted) with defaults and rationale.
+- Add at least 2 validation fixtures:
+  - synthetic grids with known patch outputs
+  - a “realistic-ish” case with interpretation notes
+- Provide a minimal round-trip:
+  - ingest → generate project → run project → report
 
 ---
 
-# Notes on scope control
+## WP-304 — Expand plugin categories (actions + catastrophes)
+- [ ] Move from “density plugins only” to a real extension platform.
 
-- 1.0 is not “feature parity with Vortex/RAMAS”. It is:
-  - stable API
-  - stable configs
-  - stable outputs
-  - reproducible runs
-  - credible validation and documentation
-
-- Any new science features discovered during stabilization should be queued post‑1.0 unless they fix correctness.
+**Acceptance criteria**
+- Add plugin entry points for:
+  - management actions
+  - catastrophe types
+- Provide at least one example plugin per category with tests and docs.
+- Define a narrow deterministic interface (no hidden RNG calls outside the controlled seed policy).
 
 ---
 
-# Backlog (not promoted; add to Priority Queue only when ready)
+# Backlog (promote later if needed)
 
-- Individual-based simulation backend (IBM) as an alternative engine (opt-in)
-- Multi-species aggregated risk workflows
-- IUCN Red List-oriented reporting pack (criteria-aligned outputs)
-- Spatially explicit habitat suitability modeling beyond patch-based abstraction
-- Bayesian parameter estimation or integration with external statistical tooling
-- Advanced adaptive management (policy search, robust decision-making)
-- Import/export compatibility bridges for common legacy tools (where feasible and legal)
+- IUCN/Red-List oriented screening report pack
+- Interop bridges (import/export helpers for matrix models and legacy formats)
+- Spatially explicit modelling beyond patches (only if justified)
+- Individual-based engine backend (opt-in; large scope)
+- Policy search / adaptive management tooling

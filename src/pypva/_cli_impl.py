@@ -16,7 +16,12 @@ import pandas as pd
 
 from ._version import __version__
 from .api import ConfigError, load_config, run, write_outputs
-from .config import template_config, write_yaml
+from .config import (
+    CURRENT_SCHEMA_VERSION,
+    MIN_SUPPORTED_SCHEMA_VERSION,
+    template_config,
+    write_yaml,
+)
 from .config_path import set_by_path
 from .fit import LifeTableSpec, fit_life_table
 from .gis import GISInputError, GISRunError, ingest_ascii_grids_to_project
@@ -25,7 +30,7 @@ from .io.read import read_run_outputs
 from .mark_recapture import fit_cjs_constant, read_capture_history_csv
 from .metrics import risk_by_generation_from_result
 from .observation import compare_to_observed
-from .output_contract import CURRENT_OUTPUT_SCHEMA_VERSION
+from .output_contract import CURRENT_OUTPUT_SCHEMA_VERSION, MIN_SUPPORTED_OUTPUT_SCHEMA_VERSION
 from .project import (
     ProjectConfigError,
     ProjectRunError,
@@ -209,7 +214,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     proj_p = sub.add_parser(
         "project",
-        help="Run a multi-scenario study defined by a GUI-friendly project file.",
+        help="(experimental) Run a multi-scenario study defined by a GUI-friendly project file.",
     )
     proj_sub = proj_p.add_subparsers(dest="project_command", required=True)
 
@@ -252,7 +257,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     gis_p = sub.add_parser(
         "gis",
-        help="Offline GIS ingestion helpers (spike).",
+        help="(experimental) Offline GIS ingestion helpers (spike).",
     )
     gis_sub = gis_p.add_subparsers(dest="gis_command", required=True)
 
@@ -300,7 +305,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     score_p = sub.add_parser(
         "score",
-        help="Compare run outputs to an observed time series (basic offline utilities).",
+        help="(experimental) Compare run outputs to an observed time series (offline utilities).",
     )
     score_p.add_argument(
         "run_dir", help="Path to a run output folder (with trajectories.csv, etc)."
@@ -328,7 +333,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
     fit_p = sub.add_parser(
         "fit",
-        help="Fit/derive model inputs from simple practitioner data (offline utilities).",
+        help=(
+            "(experimental) Fit/derive model inputs from simple practitioner data "
+            "(offline utilities)."
+        ),
     )
     fit_sub = fit_p.add_subparsers(dest="fit_command", required=True)
 
@@ -417,6 +425,30 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    doc_p = sub.add_parser(
+        "doctor",
+        help="Check environment and compatibility (offline; no simulation).",
+    )
+    doc_p.add_argument(
+        "--config",
+        default=None,
+        help="Optional: validate and inspect a config YAML.",
+    )
+    doc_p.add_argument(
+        "--output-dir",
+        default=None,
+        help=(
+            "Optional: inspect an existing outputs folder (run/compare/sweep/gsa/project) "
+            "for output-schema compatibility."
+        ),
+    )
+
+    exp_p = sub.add_parser(
+        "explain",
+        help="Explain a config file in plain language (offline; no simulation).",
+    )
+    exp_p.add_argument("config", help="Path to YAML config.")
+
     return parser
 
 
@@ -474,6 +506,112 @@ def _derive_uint32_seed(payload: object) -> int:
     )
     digest = hashlib.sha256(data).digest()
     return int.from_bytes(digest[:4], "big", signed=False)
+
+
+def _version_at_least(installed: str, minimum: str) -> bool:
+    """Return True when `installed >= minimum` using best-effort parsing.
+
+    Prefer `packaging.version` when available, but keep a tiny fallback to avoid
+    hard dependency on packaging at runtime.
+    """
+
+    def _fallback_key(v: str) -> tuple[int, int, int]:
+        parts = re.split(r"[.+-]", str(v).strip())
+        nums: list[int] = []
+        for part in parts:
+            m = re.match(r"^(\d+)", part)
+            if not m:
+                break
+            nums.append(int(m.group(1)))
+            if len(nums) >= 3:
+                break
+        while len(nums) < 3:
+            nums.append(0)
+        return (nums[0], nums[1], nums[2])
+
+    try:  # pragma: no cover
+        from packaging.version import Version
+
+        return Version(installed) >= Version(minimum)
+    except Exception:
+        return _fallback_key(installed) >= _fallback_key(minimum)
+
+
+def _check_dependency_versions() -> tuple[bool, list[str]]:
+    """Return (ok, lines) for a simple dependency+version check."""
+    import platform
+    from importlib import metadata
+
+    reqs: list[tuple[str, str]] = [
+        ("numpy", "2.0.0"),
+        ("pandas", "2.2.2"),
+        ("matplotlib", "3.9.0"),
+        ("PyYAML", "6.0.1"),
+    ]
+
+    lines: list[str] = []
+    ok = True
+
+    lines.append(f"py-pva version: {__version__}")
+    lines.append(f"python: {platform.python_version()}")
+    lines.append(f"platform: {platform.platform()}")
+
+    lines.append("dependencies:")
+    for dist, minimum in reqs:
+        try:
+            installed = metadata.version(dist)
+        except metadata.PackageNotFoundError:
+            ok = False
+            lines.append(f"  - {dist}: MISSING (required >= {minimum})")
+            continue
+
+        meets = _version_at_least(installed, minimum)
+        if not meets:
+            ok = False
+        status = "OK" if meets else "FAIL"
+        lines.append(f"  - {dist}: {installed} (required >= {minimum}) [{status}]")
+
+    return ok, lines
+
+
+def _read_output_schema_version(output_dir: Path) -> tuple[str, int, dict[str, object]]:
+    """Return (kind, version, payload) for a supported output folder."""
+    path = Path(output_dir)
+    candidates: list[tuple[str, str]] = [
+        ("run", "run_metadata.json"),
+        ("compare", "compare_metadata.json"),
+        ("sweep", "sweep_metadata.json"),
+        ("gsa", "gsa_metadata.json"),
+        ("project", "project_metadata.json"),
+        ("gis", "gis_metadata.json"),
+    ]
+
+    for kind, filename in candidates:
+        meta_path = path / filename
+        if not meta_path.exists():
+            continue
+        try:
+            payload = json.loads(meta_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{meta_path}: invalid JSON") from exc
+        if not isinstance(payload, dict):
+            raise ValueError(f"{meta_path}: expected a JSON object")
+
+        key = "output_schema_version"
+        if kind == "gis":
+            key = "gis_output_schema_version"
+        raw = payload.get(key, 0)
+        try:
+            v = int(raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{meta_path}: {key} must be an integer") from exc
+        return kind, v, payload
+
+    raise ValueError(
+        f"{path}: not a recognized output folder (expected one of: run_metadata.json, "
+        "compare_metadata.json, sweep_metadata.json, gsa_metadata.json, project_metadata.json, "
+        "gis_metadata.json)"
+    )
 
 
 def _parse_yaml_scalar(text: str) -> object:
@@ -543,6 +681,158 @@ def main(argv: list[str] | None = None) -> None:
                 "Note: simulation.seed is null; `pva run` will generate a base seed and record it.",
                 file=sys.stderr,
             )
+        return
+
+    if args.command == "doctor":
+        ok, lines = _check_dependency_versions()
+        for line in lines:
+            print(line)
+
+        print("")
+        print(
+            "config schema support: "
+            f"{MIN_SUPPORTED_SCHEMA_VERSION}..{CURRENT_SCHEMA_VERSION} "
+            f"(current={CURRENT_SCHEMA_VERSION})"
+        )
+        print(
+            "output schema support: "
+            f"{MIN_SUPPORTED_OUTPUT_SCHEMA_VERSION}..{CURRENT_OUTPUT_SCHEMA_VERSION} "
+            f"(current={CURRENT_OUTPUT_SCHEMA_VERSION})"
+        )
+
+        if args.config is not None:
+            cfg_path = Path(str(args.config))
+            try:
+                cfg = load_config(cfg_path)
+            except ConfigError as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(2) from exc
+
+            print("")
+            print(f"config: {cfg_path}")
+            print(f"  schema_version: {int(cfg.schema_version)}")
+            print(f"  config_hash: {cfg.config_hash()}")
+            print(f"  time_step_unit: {cfg.simulation.time_step_unit}")
+            if cfg.simulation.seed is None:
+                print("  seed: (none; `pva run` will generate and record one)")
+            else:
+                print(f"  seed: {int(cfg.simulation.seed)}")
+
+        if args.output_dir is not None:
+            out_dir = Path(str(args.output_dir))
+            try:
+                kind, v, payload = _read_output_schema_version(out_dir)
+            except (OSError, ValueError) as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(3) from None
+
+            print("")
+            print(f"output_dir: {out_dir} ({kind})")
+            key = "gis_output_schema_version" if kind == "gis" else "output_schema_version"
+            print(f"  {key}: {int(v)}")
+            if kind != "gis":
+                if int(v) < MIN_SUPPORTED_OUTPUT_SCHEMA_VERSION:
+                    ok = False
+                    print(
+                        f"  ERROR: output_schema_version {v} is older than supported "
+                        f"({MIN_SUPPORTED_OUTPUT_SCHEMA_VERSION})",
+                        file=sys.stderr,
+                    )
+                if int(v) > CURRENT_OUTPUT_SCHEMA_VERSION:
+                    ok = False
+                    print(
+                        f"  ERROR: output_schema_version {v} is newer than supported "
+                        f"({CURRENT_OUTPUT_SCHEMA_VERSION}); upgrade py-pva",
+                        file=sys.stderr,
+                    )
+            if "package_version" in payload:
+                print(f"  produced_by: {payload.get('package_version')}")
+
+        if not ok:
+            raise SystemExit(3)
+        print("")
+        print("OK")
+        return
+
+    if args.command == "explain":
+        cfg_path = Path(args.config)
+        try:
+            cfg = load_config(cfg_path)
+        except ConfigError as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(2) from exc
+
+        print(f"config: {cfg_path}")
+        print(f"schema_version: {int(cfg.schema_version)} (current={CURRENT_SCHEMA_VERSION})")
+        print("")
+        print("simulation:")
+        print(f"  time_steps: {int(cfg.simulation.time_steps)}")
+        print(f"  replicates: {int(cfg.simulation.replicates)}")
+        unit = str(cfg.simulation.time_step_unit).strip() or "time steps"
+        print(f"  time_step_unit: {unit}")
+        if cfg.simulation.time_step_length is not None:
+            print(f"  time_step_length: {float(cfg.simulation.time_step_length)}")
+        if cfg.simulation.seed is None:
+            print("  seed: (none; `pva run` will generate and record one)")
+        else:
+            print(f"  seed: {int(cfg.simulation.seed)}")
+        qx = cfg.simulation.quasi_extinction
+        print("  quasi_extinction:")
+        print(f"    criterion: {qx.criterion}")
+        print(f"    total: {qx.total}")
+        print(f"    female: {qx.female}")
+        print(f"    male: {qx.male}")
+        print("")
+        print("stochasticity:")
+        print(f"  demo_noise: {bool(cfg.simulation.demo_noise)}")
+        print(f"  env_noise: {bool(cfg.simulation.env_noise)}")
+        print(f"  parameter_uncertainty: {bool(cfg.uncertainty.enabled)}")
+        print(f"  observation_error: {bool(cfg.observation.enabled)}")
+        print("")
+        print("model:")
+        print(f"  structure: {cfg.model.structure.kind}")
+        is_metapop = cfg.model.metapopulation is not None
+        print(f"  mode: {'metapopulation' if is_metapop else 'single-population'}")
+
+        carrying_capacity: int | None = None
+        density_kind = "posthoc_cap"
+        allee_enabled = False
+        if cfg.model.population is not None:
+            carrying_capacity = cfg.model.population.carrying_capacity
+            density_kind = cfg.model.population.density_dependence.kind
+            allee_enabled = bool(cfg.model.population.allee.enabled)
+        elif cfg.model.metapopulation is not None:
+            patches = cfg.model.metapopulation.patches
+            print(f"  patches: {len(patches)}")
+            if len(patches) <= 10:
+                print("  patch_names: " + ", ".join(p.name for p in patches))
+            # For metapop runs, density mode can be patch-specific; report the set.
+            kinds = sorted({p.population.density_dependence.kind for p in patches})
+            density_kind = "mixed" if len(kinds) > 1 else kinds[0]
+            allee_enabled = any(bool(p.population.allee.enabled) for p in patches)
+
+        print(f"  carrying_capacity: {carrying_capacity}")
+        print(f"  density_dependence.kind: {density_kind}")
+        print(f"  allee.enabled: {allee_enabled}")
+        print("")
+        if cfg.model.actions:
+            print(f"actions: {len(cfg.model.actions)}")
+            for a in cfg.model.actions:
+                at = getattr(a, "at_time_step", None)
+                trigger = getattr(a, "trigger", None)
+                schedule = ""
+                if at is not None:
+                    schedule = f"at_time_step={int(at)}"
+                elif trigger is not None:
+                    patch = getattr(trigger, "patch", None)
+                    patch_str = f", patch={patch}" if patch is not None else ""
+                    schedule = f"trigger: {trigger.metric} {trigger.op} {trigger.value}{patch_str}"
+                else:  # pragma: no cover
+                    schedule = "schedule=(invalid)"
+
+                print(f"  - {a.id} ({a.kind}): {schedule}")
+        else:
+            print("actions: (none)")
         return
 
     if args.command == "migrate":

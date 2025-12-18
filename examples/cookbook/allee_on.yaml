@@ -1,0 +1,52 @@
+# Cookbook Allee example: Allee effect enabled.
+schema_version: 10
+
+simulation:
+  time_steps: 50
+  replicates: 50
+  quasi_extinction: {criterion: any, total: 10, female: null, male: null}
+  demo_noise: true
+  env_noise: true
+  seed: 777
+  time_step_unit: years
+  time_step_length: 1.0
+
+model:
+  structure: {kind: age}
+  trends: {}
+  vital_rates:
+    female_survival: [0.60, 0.80, 0.70, 0.50]
+    male_survival: [0.60, 0.80, 0.70, 0.50]
+    female_fertility: [0.0, 1.2, 1.5, 0.2]
+    male_fertility: [0.0, 0.0, 0.0, 0.0]
+    env_sd_survival: 0.08
+    env_sd_fertility: 0.12
+  population:
+    initial_females: [15, 5, 0, 0]
+    initial_males: [15, 5, 0, 0]
+    carrying_capacity: 200
+    density_dependence:
+      kind: beverton_holt
+      apply_to: fertility
+      alpha: 4.0
+      theta: 1.0
+    allee:
+      enabled: true
+      kind: saturating
+      threshold: 50.0
+      exponent: 2.0
+      apply_to: fertility
+    reproduction_age: 1
+    male_birth_prop: 0.5
+  actions: []
+  catastrophe: {events: []}
+
+outputs:
+  make_plots: true
+
+uncertainty:
+  enabled: false
+
+observation:
+  enabled: false
+

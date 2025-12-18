@@ -33,6 +33,16 @@ Run and pass:
 
 Do not proceed to “done” without these passing.
 
+## (Optional) Diagnose (offline)
+
+If you are debugging confusing failures (especially on someone else’s machine), start with:
+
+```bash
+pva doctor
+pva doctor --config example_params.yaml --output-dir results/example_run
+pva explain example_params.yaml
+```
+
 ## 5. Step 4 — Build artefacts
 
 Produce and inspect:

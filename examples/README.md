@@ -47,3 +47,11 @@ Current example configs:
 Other example material:
 
 - `plugins/` — small example plugin code demonstrating extension points (see `docs/plugins.md`).
+
+Cookbook configs:
+
+- `cookbook/` — small configs used by `docs/cookbook/` vignettes (intended to be quick to run and teaching-friendly).
+
+Teaching configs:
+
+- `teaching/` — configs used by `docs/teaching/` lab exercises (offline teaching pack).

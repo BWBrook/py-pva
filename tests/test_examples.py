@@ -11,9 +11,15 @@ from pypva.config import CURRENT_SCHEMA_VERSION
 @pytest.mark.parametrize(
     "path",
     sorted(
-        p
-        for p in (Path(__file__).resolve().parents[1] / "examples").glob("*.yaml")
-        if p.name not in {"life_table_toy.yaml"}
+        [
+            *[
+                p
+                for p in (Path(__file__).resolve().parents[1] / "examples").glob("*.yaml")
+                if p.name not in {"life_table_toy.yaml"}
+            ],
+            *list((Path(__file__).resolve().parents[1] / "examples" / "cookbook").glob("*.yaml")),
+            *list((Path(__file__).resolve().parents[1] / "examples" / "teaching").glob("*.yaml")),
+        ]
     ),
 )
 def test_example_configs_load_and_validate(path: Path) -> None:

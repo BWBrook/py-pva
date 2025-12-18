@@ -60,7 +60,10 @@ Record interpretation notes in a new entry under `docs/log/` (3–7 bullets).
 Helper scripts (recommended):
 
 - `uv run python scripts/run_example_library.py --out artefacts/example_library_run --overwrite`
-- `uv run python scripts/run_manager_workflow_smoke.py --out artefacts/wp097_manager_workflow --overwrite`
+- `uv run python scripts/run_manager_workflow_smoke.py --out artefacts/<version>_manager_workflow --overwrite`
+- `uv run python scripts/run_rc_acceptance.py --out artefacts/<version>_acceptance --overwrite`
+  - note: despite the name, this script is used for both RC and final acceptance runs; the output folder carries the
+    version label.
 
 ## 6) Docs publish recipe (if publishing docs)
 

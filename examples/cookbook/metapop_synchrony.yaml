@@ -1,0 +1,87 @@
+# Cookbook synchrony example: high spatial correlation + regional catastrophe.
+schema_version: 10
+
+simulation:
+  time_steps: 50
+  replicates: 30
+  quasi_extinction: {criterion: any, total: 20, female: null, male: null}
+  demo_noise: true
+  env_noise: true
+  seed: 999
+  time_step_unit: years
+  time_step_length: 1.0
+
+model:
+  structure: {kind: age}
+  trends: {}
+
+  vital_rates:
+    female_survival: [0.6, 0.9]
+    male_survival: [0.6, 0.9]
+    female_fertility: [0.0, 1.5]
+    male_fertility: [0.0, 0.0]
+    env_sd_survival: 0.12
+    env_sd_fertility: 0.12
+
+  metapopulation:
+    env_correlation: 0.9
+    patches:
+      - name: patch_a
+        enabled: true
+        population:
+          initial_females: [40, 20]
+          initial_males: [40, 20]
+          carrying_capacity: 200
+          density_dependence: births_cap
+          reproduction_age: 1
+          male_birth_prop: 0.5
+        habitat: {updates: []}
+      - name: patch_b
+        enabled: true
+        population:
+          initial_females: [40, 20]
+          initial_males: [40, 20]
+          carrying_capacity: 200
+          density_dependence: births_cap
+          reproduction_age: 1
+          male_birth_prop: 0.5
+        habitat: {updates: []}
+      - name: patch_c
+        enabled: true
+        population:
+          initial_females: [40, 20]
+          initial_males: [40, 20]
+          carrying_capacity: 200
+          density_dependence: births_cap
+          reproduction_age: 1
+          male_birth_prop: 0.5
+        habitat: {updates: []}
+
+    dispersal:
+      # Dispersal disabled for clarity: synchrony here is driven by correlation + regional events, not movement.
+      emigration_rate_by_class: [0.0, 0.0]
+      destination_matrix:
+        - [1.0, 0.0, 0.0]
+        - [0.0, 1.0, 0.0]
+        - [0.0, 0.0, 1.0]
+
+  actions: []
+
+  catastrophe:
+    events:
+      - id: region_all
+        probability: 0.12
+        duration: {dist: geometric, p: 0.6, max_duration: 4}
+        scope: regional
+        patches: [patch_a, patch_b, patch_c]
+        mortality_rate: 0.35
+
+outputs:
+  make_plots: true
+
+uncertainty:
+  enabled: false
+
+observation:
+  enabled: false
+

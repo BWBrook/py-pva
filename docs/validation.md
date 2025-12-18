@@ -40,6 +40,17 @@ For metapopulation runs, additional ordering applies:
 - dispersal occurs after demography/catastrophes (including post-demography mortality)
 - carrying capacity enforcement occurs after dispersal as a final safeguard
 
+**Indexing note (important):**
+
+- Actions scheduled at `time_step = 0` are applied to the initial state **before** recording `generation = 0`.
+- For `time_step = 1..T`, actions are applied at the **start** of that time step (before demography), and
+  `generation = time_step` is recorded after demography + any post-demography mortality + carrying-capacity enforcement.
+
+**Trigger note:**
+
+- Triggered actions (`model.actions[*].trigger`) are evaluated at the start of the time step using the **current**
+  state (and, for metapopulation runs, after habitat enable/disable updates have been applied for that generation).
+
 ### Quasi-extinction definition
 
 py-pva treats a replicate as quasi-extinct when the configured quasi-extinction criterion is met:

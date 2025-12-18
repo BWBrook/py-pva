@@ -12,7 +12,62 @@ This section is a rolling “next release” buffer.
 Add entries here as changes land on `main`. When cutting a release candidate or release, move the relevant bullets into
 the dated release section.
 
-## 1.0.0rc1 — Unreleased (planned)
+## 1.0.0 — 2025-12-18
+
+This is the **first stable 1.0 release** for py-pva.
+
+It includes everything in `1.0.0rc1` plus onboarding/defensibility polish (cookbook + teaching pack, diagnostics
+commands, and citation guidance).
+
+### Stable vs experimental (scope)
+
+Stable in 1.0:
+
+- Public library API as documented in `docs/public_api.md`
+- Core CLI workflows:
+  - simulation and analysis: `pva run/compare/sweep/gsa`
+  - reporting: `pva report/pdf/html`
+  - diagnostics: `pva doctor` and `pva explain`
+- Versioned config schema + migrations (`schema_version`)
+- Versioned output contract + backwards-compatible readers (`output_schema_version`)
+
+Experimental in 1.0 (included, but not part of the 1.0 compatibility promise yet):
+
+- `pva-desktop` (desktop runner/viewer)
+- `pva project` (multi-scenario project files)
+- `pva gis` (offline GIS ingestion spike)
+- `pva fit` / `pva score` (offline utilities)
+
+### Added (since 1.0.0rc1)
+
+- Practitioner onboarding docs:
+  - `docs/cookbook/` (vignettes) with runnable configs under `examples/cookbook/`
+  - `docs/teaching/` (offline labs) with runnable configs under `examples/teaching/`
+- Diagnostics UX:
+  - `pva doctor` (dependency + compatibility checks)
+  - `pva explain` (plain-language config semantics summary)
+- Citation surface:
+  - `CITATION.cff` and `docs/citing.md`
+
+## 1.0.0rc1 — 2025-12-18
+
+This is the **first 1.0 release candidate** for py-pva.
+
+### Stable vs experimental (scope)
+
+Stable in 1.0:
+
+- Public library API as documented in `docs/public_api.md`
+- Core CLI workflows: `pva run/compare/sweep/gsa` and `pva report/pdf/html`
+- Versioned config schema + migrations (`schema_version`)
+- Versioned output contract + backwards-compatible readers (`output_schema_version`)
+
+Experimental in 1.0 (included, but not part of the 1.0 compatibility promise yet):
+
+- `pva-desktop` (desktop runner/viewer)
+- `pva project` (multi-scenario project files)
+- `pva gis` (offline GIS ingestion spike)
+- `pva fit` / `pva score` (offline utilities)
 
 ### Added
 

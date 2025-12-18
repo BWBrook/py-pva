@@ -3,6 +3,13 @@
 Last updated: 2025-12-18
 
 Entries:
+- 2025-12-18_wp206-1.0.0-finalization.md
+- 2025-12-18_wp205-scientific-defensibility.md
+- 2025-12-18_wp204-doctor-and-explain-ux.md
+- 2025-12-18_wp203-teaching-pack-v1.md
+- 2025-12-18_wp202-cookbook-v1.md
+- 2025-12-18_wp201-1.0.0rc1-candidate.md
+- 2025-12-18_wp200-release-process.md
 - 2025-12-14_beta-foundation-scenarios-and-risk.md
 - 2025-12-14_config-reference.md
 - 2025-12-14_config-schema-versioning.md
