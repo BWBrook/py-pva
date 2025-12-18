@@ -3,6 +3,7 @@
 Last updated: 2025-12-18
 
 Entries:
+- 2025-12-18_desktop-linux-ci-and-docs-refresh.md
 - 2025-12-18_wp304-plugins-actions-catastrophes.md
 - 2025-12-18_wp302-desktop-packaging-pyinstaller.md
 - 2025-12-18_wp303-gis-semantics-validation.md

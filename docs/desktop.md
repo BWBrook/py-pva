@@ -78,7 +78,7 @@ The ZIP contains both:
 - `pva` (CLI executable folder)
 - `pva-desktop` (desktop executable folder or `.app` bundle on macOS)
 
-### CI artefacts (Windows/macOS)
+### CI artefacts (Windows/macOS/Linux)
 
 The repo includes a dedicated workflow: `.github/workflows/desktop-build.yml`.
 
@@ -88,3 +88,10 @@ It runs on:
 - version tags (`v*`)
 
 and uploads the built bundles as GitHub Action artefacts.
+
+Notes:
+
+- Linux bundles are “portable folders in a ZIP”, not a distro-native installer. This is intentional for now (fast,
+  offline-first, minimal ceremony).
+- Linux binary compatibility depends on the runner/glibc baseline (we currently build on Ubuntu in CI). If we need
+  broader distro compatibility, we can move to an older baseline runner or adopt AppImage packaging later.

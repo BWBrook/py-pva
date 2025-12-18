@@ -1077,3 +1077,17 @@ Safety/clarity guardrails:
 **Rationale:** The core toolchain is now feature-complete enough that long-run progress depends on extension points.
 Entry points provide a controlled, auditable mechanism for adding bespoke interventions and catastrophe dynamics
 without destabilizing the core engine or its reproducibility guarantees.
+
+## 2025-12-18 — Add Linux desktop bundle builds in CI (WP-302 follow-up)
+
+**Decision:** Extend the desktop packaging workflow (`.github/workflows/desktop-build.yml`) to build and upload a Linux
+desktop bundle in addition to Windows and macOS.
+
+Implementation choices:
+
+- CI runner: `ubuntu-22.04` (matrix build alongside `windows-latest` and `macos-latest`)
+- Linux build deps: install `python3-tk` and `patchelf` via `apt-get` before running PyInstaller
+- Artefact format: **ZIP** containing onedir bundles (portable folder), same as other platforms
+
+**Rationale:** Practitioners on Linux should have an “unzip-and-run” option even before we decide on distro-native
+installer formats (AppImage / `.deb` / `.rpm`). Keeping this as a separate workflow avoids slowing core CI.
