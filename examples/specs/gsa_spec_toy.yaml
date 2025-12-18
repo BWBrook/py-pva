@@ -1,0 +1,31 @@
+# Toy GSA spec for py-pva (PRCC, Latin hypercube).
+#
+# This file is a *spec* (not a simulation config) and is intended to be referenced by:
+# - `pva gsa <config.yaml> --spec examples/specs/gsa_spec_toy.yaml --out ...`
+# - project files (WP-101): `gsa[].spec: examples/specs/gsa_spec_toy.yaml`
+#
+# Note: keep this file out of `examples/*.yaml` (top level) so config-validation tests
+# don't treat it as a PVA config.
+
+method: prcc
+samples: 40
+metric: quasi_extinction_probability
+
+parameters:
+  - path: model.population.carrying_capacity
+    dist: uniform
+    low: 200
+    high: 800
+    dtype: int
+
+  - path: model.vital_rates.env_sd_survival
+    dist: uniform
+    low: 0.0
+    high: 0.12
+    dtype: float
+
+  - path: model.vital_rates.env_sd_fertility
+    dist: uniform
+    low: 0.0
+    high: 0.25
+    dtype: float

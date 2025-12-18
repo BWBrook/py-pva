@@ -1,6 +1,6 @@
 # Engineering log index
 
-Last updated: 2025-12-16
+Last updated: 2025-12-18
 
 Entries:
 - 2025-12-14_beta-foundation-scenarios-and-risk.md
@@ -37,3 +37,6 @@ Entries:
 - 2025-12-16_wp095-plugins-density-multipliers.md
 - 2025-12-16_wp096-release-engineering.md
 - 2025-12-16_wp097-rc-stabilization-pass.md
+- 2025-12-18_wp100-desktop-wrapper-spike.md
+- 2025-12-18_wp101-project-files.md
+- 2025-12-18_wp102-gis-ingestion-spike.md

@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import yaml
+
+from pypva import cli
+
+
+def _write_tiny_config(path: Path, *, seed: int) -> None:
+    cfg = {
+        "simulation": {
+            "time_steps": 4,
+            "replicates": 4,
+            "q_threshold": 1,
+            "demo_noise": False,
+            "env_noise": False,
+            "seed": seed,
+        },
+        "model": {
+            "vital_rates": {
+                "female_survival": [1.0, 1.0],
+                "male_survival": [1.0, 1.0],
+                "female_fertility": [0.0, 0.0],
+                "male_fertility": [0.0, 0.0],
+                "env_sd_survival": 0.0,
+                "env_sd_fertility": 0.0,
+            },
+            "population": {
+                "initial_females": [2, 0],
+                "initial_males": [2, 0],
+                "carrying_capacity": None,
+                "reproduction_age": 1,
+                "male_birth_prop": 0.5,
+            },
+            "catastrophe": {"probability": 0.0, "mortality_rate": 0.0},
+        },
+        "outputs": {"make_plots": False},
+    }
+    path.write_text(yaml.safe_dump(cfg, sort_keys=True), encoding="utf-8")
+
+
+def test_project_cli_migrate_adds_schema_version(tmp_path, capsys) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_tiny_config(cfg_path, seed=123)
+
+    proj_v0 = {
+        "name": "toy project",
+        "scenarios": [{"id": "baseline", "config": "config.yaml"}],
+        "reporting": {"build_html": False, "build_pdf": False, "no_plots": True},
+    }
+    proj_in = tmp_path / "project_v0.yaml"
+    proj_in.write_text(yaml.safe_dump(proj_v0, sort_keys=True), encoding="utf-8")
+
+    proj_out = tmp_path / "project_v1.yaml"
+    cli.main(["project", "migrate", str(proj_in), "--out", str(proj_out)])
+    captured = capsys.readouterr()
+    assert str(proj_out) in captured.out
+
+    raw = yaml.safe_load(proj_out.read_text(encoding="utf-8"))
+    assert int(raw["project_schema_version"]) == 1
+    assert raw["name"] == "toy project"
+
+
+def test_project_cli_validate_and_run(tmp_path, capsys) -> None:
+    cfg_a = tmp_path / "a.yaml"
+    cfg_b = tmp_path / "b.yaml"
+    _write_tiny_config(cfg_a, seed=111)
+    _write_tiny_config(cfg_b, seed=222)
+
+    gsa_spec = {
+        "method": "prcc",
+        "samples": 8,
+        "metric": "quasi_extinction_probability",
+        "parameters": [
+            {
+                "path": "model.population.carrying_capacity",
+                "dist": "uniform",
+                "low": 10,
+                "high": 20,
+                "dtype": "int",
+            },
+            {
+                "path": "model.vital_rates.env_sd_survival",
+                "dist": "uniform",
+                "low": 0.0,
+                "high": 0.1,
+                "dtype": "float",
+            },
+            {
+                "path": "model.vital_rates.env_sd_fertility",
+                "dist": "uniform",
+                "low": 0.0,
+                "high": 0.1,
+                "dtype": "float",
+            },
+        ],
+    }
+    spec_path = tmp_path / "gsa_spec.yaml"
+    spec_path.write_text(yaml.safe_dump(gsa_spec, sort_keys=True), encoding="utf-8")
+
+    project = {
+        "project_schema_version": 1,
+        "name": "toy project",
+        "scenarios": [
+            {"id": "a", "config": "a.yaml"},
+            {"id": "b", "config": "b.yaml"},
+        ],
+        "sweeps": [
+            {
+                "id": "cap_sweep",
+                "base_scenario": "a",
+                "param": "model.population.carrying_capacity",
+                "values": [None, 25],
+                "seed": None,
+                "independent_seeds": False,
+            }
+        ],
+        "gsa": [
+            {
+                "id": "toy_gsa",
+                "base_scenario": "a",
+                "spec": "gsa_spec.yaml",
+                "seed": None,
+                "independent_seeds": False,
+            }
+        ],
+        "reporting": {"build_html": False, "build_pdf": False, "no_plots": True},
+    }
+    proj_path = tmp_path / "project.yaml"
+    proj_path.write_text(yaml.safe_dump(project, sort_keys=True), encoding="utf-8")
+
+    cli.main(["project", "validate", str(proj_path)])
+    captured = capsys.readouterr()
+    assert "OK" in captured.out
+
+    out_dir = tmp_path / "out"
+    cli.main(
+        [
+            "project",
+            "run",
+            str(proj_path),
+            "--out",
+            str(out_dir),
+            "--overwrite",
+            "--seed",
+            "999",
+        ]
+    )
+    assert (out_dir / "project_metadata.json").exists()
+    assert (out_dir / "project.normalized.yaml").exists()
+    assert (out_dir / "project_scenarios.json").exists()
+
+    for sid in ["a", "b"]:
+        run_dir = out_dir / "scenarios" / sid
+        assert (run_dir / "run_metadata.json").exists()
+        meta = json.loads((run_dir / "run_metadata.json").read_text(encoding="utf-8"))
+        assert int(meta["base_seed"]) == 999
+        assert not (run_dir / "plots").exists()
+        assert not (run_dir / "report_html").exists()
+
+    compare_dir = out_dir / "compare"
+    assert (compare_dir / "compare_metadata.json").exists()
+    assert (compare_dir / "comparison_summary.csv").exists()
+
+    sweep_dir = out_dir / "sweeps" / "cap_sweep"
+    assert (sweep_dir / "sweep_summary.csv").exists()
+    assert (sweep_dir / "sweep_metadata.json").exists()
+
+    gsa_dir = out_dir / "gsa" / "toy_gsa"
+    assert (gsa_dir / "gsa_samples.csv").exists()
+    assert (gsa_dir / "gsa_indices.csv").exists()
+    assert (gsa_dir / "gsa_metadata.json").exists()

@@ -795,3 +795,70 @@ Tooling:
 
 **Rationale:** A 1.0 tag should be defensible with a clear audit trail: which version contained which changes, and an
 easy-to-follow, low-drama release ceremony.
+
+## 2025-12-18 — Desktop wrapper (WP-100): Tkinter spike built on output contract
+
+**Decision:** Implement a minimal desktop runner/viewer using **Tkinter** (stdlib) and a non-UI runner function
+(`pypva.desktop_runner.run_desktop_job`) that delegates to the existing library API + output contract.
+
+Design choices:
+
+- GUI uses Tkinter to avoid adding non-stdlib GUI dependencies.
+- Progress is an **indeterminate** spinner (no simulation progress callbacks yet).
+- The desktop workflow writes a standard run folder via `pypva.api.write_outputs`, then builds a static HTML report
+  from the run folder (no special hooks, offline-first).
+- Provide a separate console entrypoint `pva-desktop` so the main `pva` CLI remains terminal-oriented and stable.
+
+**Rationale:** This keeps the desktop experience aligned with the same stable artefact contract used by the CLI and
+future GUIs, while keeping dependency footprint low. Treating this as a spike makes limitations explicit (e.g., no rich
+wizard yet), but establishes a usable “no-terminal” path for non-technical users.
+
+## 2025-12-18 — Project files v1 (WP-101): strict YAML schema + predictable outputs
+
+**Decision:** Introduce a GUI-friendly **project file** format (schema v1) with a strict, versioned YAML schema and a
+single CLI entrypoint (`pva project …`) to run multi-scenario studies end-to-end.
+
+Key design points:
+
+- Project files have their own schema version: `project_schema_version` (currently v1).
+- Parsing/validation is **strict**: unknown keys are rejected to prevent silent typos.
+- Paths are resolved relative to the project file’s directory for portability.
+- Project runs write a predictable output folder structure:
+  - `scenarios/<id>/` contains standard run folders (same contract as `pva run`)
+  - `compare/` contains a derived compare folder (same contract as `pva compare`)
+  - `sweeps/<id>/` and `gsa/<id>/` are produced using the existing CLI output contracts.
+- For portability (ZIP bundles, Windows), compare folders are built by **copying** scenario run folders rather than
+  using symlinks.
+
+Error policy:
+
+- `ProjectConfigError` is treated as a user/config/schema problem (CLI exit code 2).
+- `ProjectRunError` is treated as an execution/export/reporting failure (CLI exit code 3).
+
+**Rationale:** A project file is an interface intended for GUIs and long-lived studies. Strict schemas and predictable
+folder structures reduce user error, simplify GUI integration, and make it easier to share/review complete studies.
+
+## 2025-12-18 — GIS ingestion spike (WP-102): ESRI ASCII grid → metapop config + project scaffold
+
+**Decision:** Implement a minimal offline GIS ingestion helper based on **ESRI ASCII grids** (`.asc`) only, producing
+patch-level summaries and a generated metapopulation config + project file.
+
+Interface:
+
+- CLI: `pva gis ascii --patch-id <patch.asc> --k <gen>:<k.asc>... --base-config <config.yaml> --out <dir>`
+- Required inputs:
+  - patch-id grid with positive integer patch ids (`> 0`)
+  - at least one K grid, including generation 0 (`--k 0:<...>`)
+  - a base *single-pop* config to copy vital rates and initial structure from
+
+Core semantics:
+
+- Patch ids are **positive integers only**; `0` and negative values are treated as background.
+- Patch carrying capacity is aggregated as `K_patch(t) = sum(K_cell)` over all cells in that patch.
+- Habitat dynamics are encoded as `patches[].habitat.updates[]` whenever K changes by generation.
+  - If `K_patch(t) == 0`, the patch is disabled from that generation onward.
+- Generated dispersal defaults to **no emigration + identity destination matrix** (safe baseline; not inferred).
+
+**Rationale:** For an offline-first spike, ESRI ASCII grids are a simple, dependency-light way to prototype the GIS →
+metapopulation pipeline. The primary value is establishing a repeatable contract and output structure; scientific
+validation and richer GIS formats can be added later once this interface is proven useful.

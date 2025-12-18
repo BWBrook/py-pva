@@ -279,7 +279,7 @@ Tag 1.0.0.
 # Post‑1.0 Priority Queue (Phase 2 and beyond)
 
 ## WP-100 — Desktop wrapper spike
-- [ ] Build a minimal desktop runner/viewer.
+- [x] Build a minimal desktop runner/viewer.
 
 **Outcome**
 Non-technical users can run configs and open results without a terminal.
@@ -292,7 +292,7 @@ Non-technical users can run configs and open results without a terminal.
 ---
 
 ## WP-101 — Project files (multi-scenario studies)
-- [ ] Define a GUI-friendly “project” format.
+- [x] Define a GUI-friendly “project” format.
 
 **Outcome**
 A single file can define scenarios, sweeps, uncertainty, and reporting outputs.
@@ -305,7 +305,7 @@ A single file can define scenarios, sweeps, uncertainty, and reporting outputs.
 ---
 
 ## WP-102 — GIS ingestion spike
-- [ ] Minimal offline GIS-to-patches pipeline.
+- [x] Minimal offline GIS-to-patches pipeline.
 
 **Outcome**
 Turn habitat rasters into patch definitions and K time series.

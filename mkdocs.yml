@@ -16,6 +16,9 @@ nav:
   - Performance: performance.md
   - Output Contract: output_contract.md
   - Plugins: plugins.md
+  - Desktop: desktop.md
+  - Project Files: project_files.md
+  - GIS Ingestion: gis_ingestion.md
   - Workflow: workflow.md
   - Roadmap: roadmap.md
   - Decisions: decisions.md

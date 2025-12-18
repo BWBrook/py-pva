@@ -35,6 +35,7 @@ Documentation = "https://github.com/BWBrook/py-pva/tree/main/docs"
 
 [project.scripts]
 pva = "pypva.cli:main"
+pva-desktop = "pypva.desktop:main"
 
 [dependency-groups]
 dev = [

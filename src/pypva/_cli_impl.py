@@ -19,12 +19,21 @@ from .api import ConfigError, load_config, run, write_outputs
 from .config import template_config, write_yaml
 from .config_path import set_by_path
 from .fit import LifeTableSpec, fit_life_table
+from .gis import GISInputError, GISRunError, ingest_ascii_grids_to_project
 from .gsa import GSASpecError, load_gsa_spec, run_gsa, write_gsa_outputs
 from .io.read import read_run_outputs
 from .mark_recapture import fit_cjs_constant, read_capture_history_csv
 from .metrics import risk_by_generation_from_result
 from .observation import compare_to_observed
 from .output_contract import CURRENT_OUTPUT_SCHEMA_VERSION
+from .project import (
+    ProjectConfigError,
+    ProjectRunError,
+    load_project,
+    run_project,
+    template_project_yaml,
+    write_project,
+)
 from .quasi_extinction import quasi_extinction_from_summary
 from .report_pack import ReportPackError, build_html_report, build_pdf_report
 from .reporting import Reporter
@@ -197,6 +206,97 @@ def _build_parser() -> argparse.ArgumentParser:
         "--overwrite", action="store_true", help="Allow writing into a non-empty output directory."
     )
     html_p.add_argument("--no-plots", action="store_true", help="Skip generating plots.")
+
+    proj_p = sub.add_parser(
+        "project",
+        help="Run a multi-scenario study defined by a GUI-friendly project file.",
+    )
+    proj_sub = proj_p.add_subparsers(dest="project_command", required=True)
+
+    proj_init = proj_sub.add_parser("init", help="Write a template project YAML.")
+    proj_init.add_argument("--out", required=True, help="Path to write the template project YAML.")
+    proj_init.add_argument(
+        "--force", action="store_true", help="Overwrite the output file if it exists."
+    )
+
+    proj_val = proj_sub.add_parser("validate", help="Validate a project YAML file.")
+    proj_val.add_argument("project", help="Path to project YAML.")
+
+    proj_mig = proj_sub.add_parser(
+        "migrate", help="Rewrite a project YAML into the current schema."
+    )
+    proj_mig.add_argument("project", help="Path to project YAML (legacy or current).")
+    proj_mig.add_argument("--out", required=True, help="Path to write the migrated project YAML.")
+    proj_mig.add_argument(
+        "--force", action="store_true", help="Overwrite the output file if it exists."
+    )
+
+    proj_run = proj_sub.add_parser("run", help="Run a project file end-to-end.")
+    proj_run.add_argument("project", help="Path to project YAML.")
+    proj_run.add_argument("--out", required=True, help="Output directory for the project report.")
+    proj_run.add_argument(
+        "--overwrite", action="store_true", help="Allow writing into a non-empty output directory."
+    )
+    proj_run.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Override the base seed for all scenarios/analyses in the project.",
+    )
+    proj_run.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="Override worker processes for simulation runs (default: project.execution.workers).",
+    )
+
+    gis_p = sub.add_parser(
+        "gis",
+        help="Offline GIS ingestion helpers (spike).",
+    )
+    gis_sub = gis_p.add_subparsers(dest="gis_command", required=True)
+
+    gis_ascii = gis_sub.add_parser(
+        "ascii",
+        help="Ingest ESRI ASCII grids into patch inputs + generated metapop config/project.",
+    )
+    gis_ascii.add_argument(
+        "--patch-id",
+        required=True,
+        help=(
+            "Path to an ESRI ASCII grid of patch ids (positive integers; 0/negative = background)."
+        ),
+    )
+    gis_ascii.add_argument(
+        "--k",
+        action="append",
+        required=True,
+        help="K grid spec token: <generation>:<path.asc> (repeatable; must include generation 0).",
+    )
+    gis_ascii.add_argument(
+        "--base-config",
+        required=True,
+        help="Base single-pop config to copy demography/vital rates from.",
+    )
+    gis_ascii.add_argument("--out", required=True, help="Output directory for generated files.")
+    gis_ascii.add_argument(
+        "--overwrite", action="store_true", help="Allow writing into a non-empty output directory."
+    )
+    gis_ascii.add_argument(
+        "--patch-prefix",
+        default="patch_",
+        help="Prefix for generated patch names (default: patch_).",
+    )
+    gis_ascii.add_argument(
+        "--scenario-id",
+        default="gis_metapop",
+        help="Scenario id used in the generated project file (default: gis_metapop).",
+    )
+    gis_ascii.add_argument(
+        "--copy-inputs",
+        action="store_true",
+        help="Copy input grid files into <out>/inputs for shareable bundles.",
+    )
 
     score_p = sub.add_parser(
         "score",
@@ -1210,6 +1310,128 @@ def main(argv: list[str] | None = None) -> None:
 
         print(f"Wrote HTML report to: {out_dir}")
         return
+
+    if args.command == "project":
+        if args.project_command == "init":
+            out_path = Path(args.out)
+            if out_path.exists() and not args.force:
+                raise SystemExit(f"Refusing to overwrite existing file (use --force): {out_path}")
+            try:
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(template_project_yaml(), encoding="utf-8")
+            except OSError as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(3) from None
+            print(str(out_path))
+            return
+
+        if args.project_command == "validate":
+            try:
+                load_project(args.project)
+            except ProjectConfigError as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(2) from exc
+            print("OK")
+            return
+
+        if args.project_command == "migrate":
+            out_path = Path(args.out)
+            if out_path.exists() and not args.force:
+                print(
+                    f"Refusing to overwrite existing file (use --force): {out_path}",
+                    file=sys.stderr,
+                )
+                raise SystemExit(3)
+
+            try:
+                proj = load_project(args.project)
+            except ProjectConfigError as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(2) from exc
+
+            try:
+                write_project(proj, out_path, overwrite=True)
+            except ProjectRunError as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(3) from None
+
+            print(str(out_path))
+            return
+
+        if args.project_command == "run":
+            try:
+                proj = load_project(args.project)
+            except ProjectConfigError as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(2) from exc
+
+            try:
+                out_dir = run_project(
+                    proj,
+                    args.out,
+                    overwrite=args.overwrite,
+                    seed=args.seed,
+                    workers=args.workers,
+                )
+            except ProjectConfigError as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(2) from exc
+            except ProjectRunError as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(3) from None
+
+            print(f"Wrote project outputs to: {out_dir.resolve()}")
+            return
+
+        raise SystemExit("Unknown project subcommand")  # pragma: no cover
+
+    if args.command == "gis":
+        if args.gis_command == "ascii":
+            k_map: dict[int, str | Path] = {}
+            for token in args.k:
+                tok = str(token)
+                if ":" not in tok:
+                    print(
+                        f"Invalid --k token (expected <generation>:<path.asc>): {tok!r}",
+                        file=sys.stderr,
+                    )
+                    raise SystemExit(2)
+                gen_raw, path_raw = tok.split(":", 1)
+                try:
+                    gen = int(gen_raw)
+                except ValueError:
+                    print(f"Invalid --k generation (must be int): {gen_raw!r}", file=sys.stderr)
+                    raise SystemExit(2) from None
+                if gen in k_map:
+                    print(f"Duplicate --k generation: {gen}", file=sys.stderr)
+                    raise SystemExit(2)
+                k_map[int(gen)] = path_raw
+
+            try:
+                out_dir = ingest_ascii_grids_to_project(
+                    patch_id_grid=args.patch_id,
+                    k_grids=k_map,
+                    base_config=args.base_config,
+                    out_dir=args.out,
+                    overwrite=args.overwrite,
+                    patch_prefix=str(args.patch_prefix),
+                    scenario_id=str(args.scenario_id),
+                    copy_inputs=bool(args.copy_inputs),
+                )
+            except (GISInputError, ProjectConfigError, ConfigError) as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(2) from exc
+            except (GISRunError, ProjectRunError) as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(3) from None
+            except (OSError, ValueError) as exc:
+                print(str(exc), file=sys.stderr)
+                raise SystemExit(3) from None
+
+            print(f"Wrote GIS outputs to: {out_dir.resolve()}")
+            return
+
+        raise SystemExit("Unknown gis subcommand")  # pragma: no cover
 
     if args.command == "score":
         out_dir = Path(args.out)
