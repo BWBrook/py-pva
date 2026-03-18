@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import os
+import platform
 import subprocess
-import sys
 import webbrowser
 from dataclasses import dataclass
 from pathlib import Path
@@ -57,11 +57,12 @@ def run_desktop_job(
 
 def open_in_file_manager(path: Path) -> None:
     path = Path(path).resolve()
-    if sys.platform.startswith("win"):
+    system = platform.system()
+    if system == "Windows":
         os.startfile(str(path))  # type: ignore[attr-defined]
         return
 
-    if sys.platform == "darwin":
+    if system == "Darwin":
         subprocess.run(["open", str(path)], check=False)
         return
 
