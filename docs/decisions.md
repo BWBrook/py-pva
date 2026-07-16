@@ -1091,3 +1091,20 @@ Implementation choices:
 
 **Rationale:** Practitioners on Linux should have an “unzip-and-run” option even before we decide on distro-native
 installer formats (AppImage / `.deb` / `.rpm`). Keeping this as a separate workflow avoids slowing core CI.
+
+## 2026-05-29 — Python 3.14 active development baseline (WP-305)
+
+**Decision:** Move the active py-pva development and local validation baseline from Python 3.12 to **Python 3.14**.
+
+Implementation choices:
+
+- `pyproject.toml` now declares `requires-python = ">=3.14"`, Python 3.14 classifiers, Ruff `py314`, and mypy
+  `python_version = "3.14"`.
+- `.python-version` pins local `uv` workflows to 3.14.
+- CI and desktop bundle workflows request Python 3.14.
+- `bootstrap_env.sh` uses `uv sync --frozen --dev --group desktop --python 3.14` so a fresh Mac mini checkout gets the
+  CLI, quality gates, docs tooling, and local desktop packaging tooling together.
+
+**Rationale:** The project is still in an active R&D phase, and Barry's Mac mini already has Homebrew Python 3.14 and a
+modern `uv` toolchain. Using 3.14 as the single local bedrock reduces stale-version drift, catches forward-compatibility
+issues early, and matches the intended Mac mini development environment.

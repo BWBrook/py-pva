@@ -13,10 +13,7 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 2
 fi
 
-uv venv --python 3.12 .venv
-source .venv/bin/activate
+# Install project + dependencies reproducibly, including dev and desktop tooling.
+uv sync --frozen --dev --group desktop --python 3.14
 
-# Install project + dependencies (including the 'dev' dependency group).
-uv sync --dev
-
-echo "Virtual environment created and synced (Python 3.12)."
+echo "Virtual environment created and synced (Python 3.14)."

@@ -190,7 +190,7 @@ def _coerce_class_array(value: object) -> str:
     if isinstance(value, list):
         try:
             ints = [int(x) for x in value]
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
         return json.dumps(ints, separators=(",", ":"), ensure_ascii=False)
     return str(value)

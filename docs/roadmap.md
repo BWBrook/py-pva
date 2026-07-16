@@ -288,6 +288,21 @@ A practitioner can download and run without installing Python.
 
 ---
 
+## WP-305 — macOS/Python 3.14 development baseline
+- [x] Move active development from the stale Python 3.12 baseline to Python 3.14 on the Mac mini.
+
+**Outcome**
+The repo can be developed, tested, packaged, and locally bundled on Barry's Mac mini using Python 3.14 as the default
+bedrock.
+
+**Acceptance criteria**
+- Package metadata, CI, bootstrap docs, and local tooling target Python 3.14.
+- `uv.lock` is refreshed for the Python 3.14 baseline.
+- Dev, docs, package build, CLI smoke, desktop bundle, and canonical example artefacts pass locally on macOS.
+- The decision and artefact review are recorded in `docs/decisions.md` and `docs/log/`.
+
+---
+
 # Backlog (promote later if needed)
 
 - IUCN/Red-List oriented screening report pack

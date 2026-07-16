@@ -1470,7 +1470,7 @@ def main(argv: list[str] | None = None) -> None:
                     try:
                         sweep_xs = [float(x) for x in df["value"].tolist()]
                         sweep_ys = [float(y) for y in probs.tolist()]
-                    except (TypeError, ValueError):
+                    except TypeError, ValueError:
                         sweep_xs = []
                         sweep_ys = []
 

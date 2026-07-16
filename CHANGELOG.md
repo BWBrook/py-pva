@@ -12,6 +12,11 @@ This section is a rolling “next release” buffer.
 Add entries here as changes land on `main`. When cutting a release candidate or release, move the relevant bullets into
 the dated release section.
 
+### Changed
+
+- Move the active development/runtime baseline from Python 3.12 to Python 3.14, including package metadata, CI,
+  bootstrap instructions, and local desktop build tooling.
+
 ## 1.0.0 — 2025-12-18
 
 This is the **first stable 1.0 release** for py-pva.

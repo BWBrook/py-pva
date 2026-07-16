@@ -13,7 +13,7 @@ If you want deeper tutorials and interpretation guidance, jump to:
 
 ## 0) Prerequisites
 
-- Python **3.12** recommended
+- Python **3.14** recommended
 - Offline-first runtime: py-pva does not require network access for simulations and reporting
 
 This repo uses `pyproject.toml` + `uv.lock` for deterministic installs.
@@ -28,7 +28,6 @@ Create an isolated environment and install the project (including dev tooling):
 python -m pip install uv
 bash bootstrap_env.sh
 source .venv/bin/activate
-uv pip install -e .
 ```
 
 Confirm:

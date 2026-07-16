@@ -1,8 +1,11 @@
 # Engineering log index
 
-Last updated: 2025-12-18
+Last updated: 2026-07-16
 
 Entries:
+- 2026-07-16_python314-baseline-publication.md
+- 2026-05-29_python314-macos-sweep.md
+- 2026-05-26_macos-devbox-readiness.md
 - 2025-12-18_desktop-linux-ci-and-docs-refresh.md
 - 2025-12-18_wp304-plugins-actions-catastrophes.md
 - 2025-12-18_wp302-desktop-packaging-pyinstaller.md

@@ -47,7 +47,7 @@ At the end of each work session (or substantial change):
 
 Preferred stack:
 
-* Python 3.12
+* Python 3.14
 * `uv` for env + lockfile
 * `ruff` for format + lint
 * `mypy` for type checking
@@ -75,7 +75,7 @@ Tests must include:
 
 ## 5. Artefact Review Cycle (mandatory)
 
-* When instructed ‘Follow the roadmap’, pick the first unchecked WP in docs/roadmap.mp, implement end‑to‑end, keep CI green, mark complete, log it, don’t ask questions unless blocked.
+* When instructed ‘Follow the roadmap’, pick the first unchecked WP in docs/roadmap.md, implement end‑to‑end, keep CI green, mark complete, log it, don’t ask questions unless blocked.
 * Reordering priorities requires justification in docs/decisions.md and docs/log/.
 * If queue empty, stop and report it needs more work promoted.
 

@@ -80,7 +80,7 @@ See `docs/plugins.md` and `examples/plugins/`.
 
 ## Install (recommended: from source with uv)
 
-py-pva targets **Python 3.12**.
+py-pva targets **Python 3.14**.
 
 1) Create a deterministic dev environment:
 
@@ -90,16 +90,24 @@ bash bootstrap_env.sh
 source .venv/bin/activate
 ```
 
-2) Install in editable mode:
-
-```bash
-uv pip install -e .
-```
-
-3) Confirm the CLI is available:
+2) Confirm the editable install is available:
 
 ```bash
 pva --help
+```
+
+The bootstrap script runs `uv sync --frozen --dev --group desktop --python 3.14`, so the CLI, test tooling, docs
+tooling, and local desktop packaging tooling are installed in `.venv`.
+
+3) Run the full local gates:
+
+```bash
+uv run ruff format --check .
+uv run ruff check .
+uv run mypy
+uv run pytest -q
+uv run mkdocs build --strict
+uv run python -m build
 ```
 
 ## Quickstart demo

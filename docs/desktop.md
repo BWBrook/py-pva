@@ -57,14 +57,14 @@ installing Python.
 
 Prerequisites:
 
-- Python 3.12
+- Python 3.14
 - `uv`
 - A Python build that includes Tk (Linux users may need the system package `python3-tk`)
 
 Steps:
 
 ```bash
-uv sync --frozen --group desktop
+uv sync --frozen --group desktop --python 3.14
 uv run python scripts/build_desktop_bundle.py --out artefacts/wp302_desktop_bundle_local --overwrite
 ```
 

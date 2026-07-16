@@ -71,7 +71,7 @@ py‑pva distinguishes:
 
 ## 2. Installation
 
-py‑pva targets **Python 3.12+**.
+py‑pva targets **Python 3.14+**.
 
 ### Verify the install
 After installation, these should work:
