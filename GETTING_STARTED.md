@@ -13,7 +13,7 @@ If you want deeper tutorials and interpretation guidance, jump to:
 
 ## 0) Prerequisites
 
-- Python **3.14** recommended
+- Python **3.14** required
 - Offline-first runtime: py-pva does not require network access for simulations and reporting
 
 This repo uses `pyproject.toml` + `uv.lock` for deterministic installs.

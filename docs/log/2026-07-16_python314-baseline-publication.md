@@ -36,7 +36,7 @@ Commands and results:
   `py_pva-1.1.0.dev0-py3-none-any.whl`.
 - `uv run python scripts/ci_smoke_run.py`: passed with three replicates, base seed 123, and no quasi-extinctions.
 
-## Phase B: macOS desktop bundle
+## Phase B: original pre-publication macOS desktop bundle
 
 Built with:
 
@@ -53,6 +53,10 @@ Bundle identity:
 - ZIP: `artefacts/py314_desktop_bundle_macos/py-pva_desktop_macos-arm64_v1.1.0.dev0_gafd40ad_2026-07-16.zip`.
 - ZIP size: 144,098,362 bytes.
 
+This bundle was built before the publication commit was created. Because the builder records the current `HEAD`, it
+embedded the parent commit `afd40ad` rather than the published source commit. It is retained here as original
+validation evidence but is superseded as the canonical local macOS bundle by the post-publication correction below.
+
 Actual bundled entrypoint checks:
 
 - `artefacts/py314_desktop_bundle_macos/pyinstaller_dist/pva/pva --help`: passed.
@@ -64,6 +68,49 @@ Actual bundled entrypoint checks:
 
 PyInstaller warned that Windows-only ctypes libraries `user32` and `msvcrt` were unavailable on macOS. These are
 expected platform-conditional warnings; both packaged entrypoints launched successfully.
+
+## Post-publication provenance correction
+
+After publication, the canonical local macOS bundle was rebuilt from a clean checkout with local `main`, `HEAD`, and
+`origin/main` all at the published source commit `771563f5e88790069c3e48112dbc43936d1e29f6`. The established command
+was rerun with overwrite:
+
+```bash
+uv run python scripts/build_desktop_bundle.py \
+  --out artefacts/py314_desktop_bundle_macos --overwrite
+```
+
+Corrected bundle identity:
+
+- Platform: `macos-arm64`.
+- Package version: `1.1.0.dev0`.
+- `bundle_metadata.json` Git SHA: `771563f`.
+- ZIP: `artefacts/py314_desktop_bundle_macos/py-pva_desktop_macos-arm64_v1.1.0.dev0_g771563f_2026-07-16.zip`.
+- ZIP size: 144,097,335 bytes.
+
+Exact rebuilt-entrypoint checks:
+
+- `artefacts/py314_desktop_bundle_macos/bundle/pva/pva --help`: passed and displayed the CLI command help.
+- `artefacts/py314_desktop_bundle_macos/bundle/pva/pva --version`: passed and reported `pva 1.1.0.dev0`.
+- `artefacts/py314_desktop_bundle_macos/pyinstaller_dist/pva-desktop/pva-desktop --help`: passed and displayed the
+  desktop wrapper help.
+- `artefacts/py314_desktop_bundle_macos/pyinstaller_dist/pva-desktop.app/Contents/MacOS/pva-desktop --help`: passed and
+  displayed the desktop wrapper help.
+
+The rebuild again emitted the expected macOS warnings for unavailable Windows-only ctypes libraries `user32` and
+`msvcrt`; both desktop entrypoints launched successfully. The Phase A gates, including the 142-test result, and the
+scientific artefact observations below remain the original pre-publication validation evidence. No broad test suite
+was rerun for this docs-only correction; the clean-commit rebuild and direct packaged-entrypoint checks specifically
+correct and verify the canonical bundle's publication provenance.
+
+## Remote CI evidence
+
+[GitHub Actions CI run 29472694745](https://github.com/BWBrook/py-pva/actions/runs/29472694745) was a `push` run for
+commit `771563f5e88790069c3e48112dbc43936d1e29f6`, created at `2026-07-16T04:59:23Z`, and completed successfully. All
+four jobs completed successfully: `quality` (the workflow's Ubuntu quality job), `Install smoke (ubuntu-latest)`,
+`Install smoke (macos-latest)`, and `Install smoke (windows-latest)`. The quality job passed frozen sync, Ruff format
+and lint, mypy, pytest, wheel and sdist builds, and MkDocs strict. Each cross-platform install-smoke job passed frozen
+sync, import, CLI help, and a tiny smoke run.
 
 ## Canonical example
 
@@ -134,12 +181,12 @@ replicates as expected with noise disabled.
 ## Publication assessment
 
 The Python 3.14 baseline is coherent for local core development, package building, canonical workflows, acceptance
-artefacts, and a native macOS arm64 desktop bundle. Generated artefacts remain ignored and are not part of the
-publication commit.
+artefacts, a native macOS arm64 desktop bundle rebuilt from the clean published commit, and the successful remote CI
+quality and cross-platform install-smoke jobs. Generated artefacts remain ignored and are not part of the publication
+commit.
 
 Residual uncertainty:
 
-- GitHub-hosted Linux, Windows, and macOS workflows were linted locally but not executed remotely in this closeout.
 - The macOS desktop bundle is ad-hoc signed by PyInstaller, not Developer ID signed or notarized.
 - Strict consumers may reject the inactive uncertainty-field `NaN` values in `summary.json`.
 - Acceptance outputs establish deterministic reproducibility and broad plausibility for the canonical scenarios; they
