@@ -21,7 +21,8 @@ At a high level:
   * `cli.py` — `pva` CLI public module (thin wrapper)
   * `_cli_impl.py` — CLI implementation (argparse + command handlers)
   * `config.py` — config public module (thin wrapper)
-  * `_config_impl.py` — config implementation: schema, defaults, validation, YAML IO + schema migration
+  * `_config_impl.py` — config implementation: current-schema dataclasses, defaults, validation, and YAML IO
+  * `_config_migrations.py` — frozen adapter for flat legacy configs and v1–v11 schema inference/migration
   * `config_path.py` — safe dotted-path updates (sweep/gsa)
   * `result.py` — `PVAResult` types + run metadata (no I/O)
   * `simulation.py` — simulation public module (thin wrapper)
@@ -44,6 +45,20 @@ At a high level:
 
 * `tests/` — unit + integration + domain sanity tests
 * `docs/` — product/architecture/roadmap/workflow/release docs
+
+## Product boundary (2026-08-03)
+
+The stable core is intentionally compact and evolves around the documented
+library API, the `pva run`, `pva compare`, `pva sweep`, and `pva gsa` workflows,
+and the standard output, reader, and report consumers.  The current schema
+(v11) is the canonical configuration surface; historical v1–v11 inputs are
+handled by the isolated `_config_migrations.py` adapter so migration concerns
+do not become simulation-engine dependencies.
+
+The experimental annex contains `pva project`, `pva gis`, `pva fit`, `pva
+score`, and `pva-desktop`.  These utilities may change as their contracts
+converge and remain downstream of the stable core rather than dependencies of
+the simulation engine.
 
 ## Core interfaces
 

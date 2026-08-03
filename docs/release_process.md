@@ -42,9 +42,12 @@ contract in `docs/output_contract.md`.
   - import path: `import pypva`
   - `pypva.__api_version__` is the contract version for this surface
 - **Core CLI workflows (stable)**:
-  - `pva init`, `pva validate`, `pva migrate`
   - `pva run`, `pva compare`, `pva sweep`, `pva gsa`
   - `pva report`, `pva pdf`, `pva html`
+- **Config lifecycle support (stable)**: `pva init`, `pva validate`, and
+  `pva migrate` support the core workflows.  The v11 schema is canonical;
+  migration support for v1–v11 is provided by a frozen internal adapter and
+  does not expand the stable API.
 - **Plugin interface (stable)**:
   - plugin interfaces are stable contracts
   - the *ecosystem* is optional and not shipped with py-pva
@@ -61,6 +64,10 @@ versions without the same migration guarantees as the core.
 
 Rationale: these features are still converging on their own long-lived contracts (e.g., project output contract is a
 post‑1.0 hardening item).
+
+The annex is deliberately downstream of the simulation engine.  Experimental
+commands may consume stable configs and outputs, but the engine does not depend
+on their implementation details.
 
 ---
 
@@ -163,4 +170,3 @@ See `docs/release_checklist.md` and `docs/workflow.md` for the mandatory verific
 - build wheel + sdist
 - build docs site
 - canonical artefact runs under `artefacts/` + interpretation notes in `docs/log/`
-

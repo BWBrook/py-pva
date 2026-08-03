@@ -3,6 +3,24 @@
 This document records non-trivial or potentially irreversible decisions.
 Add a new entry whenever you make a choice that meaningfully constrains future work.
 
+## 2026-08-03 — Lean core and frozen config migration adapter
+
+**Decision:** Keep the v11 schema as the canonical stable configuration
+surface and isolate flat legacy conversion plus v1–v11 inference/migration in
+an internal, frozen adapter.  Preserve the existing `MIN_SUPPORTED_SCHEMA_VERSION = 1`
+window and current `from_dict`/`load_config` behavior until actual historical
+usage is known.  The stable product core is the documented library API,
+`pva run`/`compare`/`sweep`/`gsa`, and standard output/readers/report consumers;
+`pva project`, `pva gis`, `pva fit`, `pva score`, and `pva-desktop` remain an
+experimental annex.
+
+**Rationale:** A small stable surface keeps scientific semantics and output
+contracts legible while preserving existing configs and artefacts.  Keeping
+the adapter separate prevents compatibility bookkeeping from becoming a
+dependency of the simulation engine.  Any future compatibility cutoff is a
+separate decision that should be based on observed usage and migration
+evidence.
+
 ## 2025-12-14 — License
 
 **Decision:** Keep the existing MIT License for the project.
