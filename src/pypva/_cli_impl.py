@@ -52,6 +52,7 @@ from .project_output_contract import (
 from .report_pack import ReportPackError, build_html_report, build_pdf_report
 from .reporting import Reporter
 from .workflows import (
+    _GSAWorkflowAnalysisError,
     parse_sweep_tokens,
     regenerate_compare_report,
     regenerate_gsa_report,
@@ -758,7 +759,7 @@ def _handle_sweep(args: argparse.Namespace) -> None:
         raise SystemExit(2) from exc
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
-        raise SystemExit(2 if "Param path" in str(exc) else 3) from None
+        raise SystemExit(2 if "param path" in str(exc).casefold() else 3) from None
     except OSError as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(3) from None
@@ -780,7 +781,7 @@ def _handle_gsa(args: argparse.Namespace) -> None:
             workers=int(args.workers),
             independent_seeds=bool(args.independent_seeds),
         )
-    except (ConfigError, GSASpecError) as exc:
+    except (ConfigError, GSASpecError, _GSAWorkflowAnalysisError) as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(2) from exc
     except (OSError, ValueError) as exc:

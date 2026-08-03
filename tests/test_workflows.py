@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 import yaml
 
 from pypva.workflows import (
@@ -169,3 +170,54 @@ def test_compare_assembly_service_reuses_run_dirs_and_regenerates_report(tmp_pat
     assert (assembled / "report_metadata.json").exists()
     assert (assembled / "plots" / "risk_over_time.png").exists()
     assert len(first.rows) == 2
+
+
+def test_sweep_service_rejects_empty_values_before_writing_outputs(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "base.yaml"
+    _write_tiny_config(cfg_path, seed=111)
+
+    with pytest.raises(ValueError, match="Sweep values must not be empty"):
+        run_sweep_workflow(
+            base_cfg_path=cfg_path,
+            out_dir=tmp_path / "sweep",
+            overwrite=False,
+            no_plots=True,
+            seed=999,
+            workers=1,
+            independent_seeds=False,
+            param="model.population.carrying_capacity",
+            raw_values=[],
+        )
+
+
+def test_compare_assembly_service_preserves_duplicate_scenario_ids(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "base.yaml"
+    _write_tiny_config(cfg_path, seed=111)
+    source = tmp_path / "source_compare"
+    run_compare_workflow(
+        cfg_paths=[cfg_path],
+        names=["base"],
+        out_dir=source,
+        overwrite=False,
+        no_plots=True,
+        seed=999,
+        workers=1,
+        independent_seeds=False,
+    )
+
+    assembled = tmp_path / "assembled_compare"
+    result = build_compare_from_run_dirs(
+        run_dirs=[
+            ("base", source / "scenarios" / "base"),
+            ("base", source / "scenarios" / "base"),
+        ],
+        config_files={"base": "base.yaml"},
+        compare_dir=assembled,
+        overwrite=False,
+        no_plots=True,
+        independent_seeds=False,
+    )
+
+    assert [row["scenario"] for row in result.rows] == ["base", "base"]
+    summary = json.loads((assembled / "comparison_summary.json").read_text(encoding="utf-8"))
+    assert [row["scenario"] for row in summary] == ["base", "base"]

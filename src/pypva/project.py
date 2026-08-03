@@ -748,7 +748,7 @@ def run_project(
             for sid in compare_scenarios:
                 if sid not in scenario_out_dirs:
                     raise ProjectConfigError(f"compare: scenario not found: {sid!r}")
-            run_dirs = {sid: scenario_out_dirs[sid] for sid in compare_scenarios}
+            run_dirs = [(sid, scenario_out_dirs[sid]) for sid in compare_scenarios]
             config_files = {
                 sid: next((s.config for s in project.scenarios if s.id == sid), str(sid))
                 for sid in compare_scenarios

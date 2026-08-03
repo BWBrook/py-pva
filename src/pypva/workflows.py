@@ -12,7 +12,7 @@ import hashlib
 import json
 import re
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,7 +21,7 @@ import pandas as pd
 import yaml
 
 from ._version import __version__
-from .api import load_config, run, write_outputs
+from .api import ConfigError, load_config, run, write_outputs
 from .config import from_dict
 from .config_path import set_by_path
 from .gsa import GSAResult, load_gsa_spec, run_gsa, write_gsa_outputs
@@ -53,6 +53,10 @@ class SweepWorkflowResult:
 class GSAWorkflowResult:
     result: GSAResult
     out_dir: Path
+
+
+class _GSAWorkflowAnalysisError(ValueError):
+    """A validation/analysis failure that the CLI reports as a usage error."""
 
 
 def _write_json(path: Path, payload: object) -> None:
@@ -244,7 +248,10 @@ def run_compare_workflow(
             loaded_seeds: list[int | None] = []
             seed_basis: list[dict[str, object]] = []
             for cfg_path in cfg_paths:
-                cfg_tmp = load_config(cfg_path)
+                try:
+                    cfg_tmp = load_config(cfg_path)
+                except ConfigError as exc:
+                    raise ConfigError(f"{cfg_path}: {exc}") from exc
                 loaded_seeds.append(cfg_tmp.simulation.seed)
                 cfg_tmp_norm = dataclasses.replace(
                     cfg_tmp,
@@ -266,21 +273,27 @@ def run_compare_workflow(
     risk_tables: dict[str, pd.DataFrame] = {}
     time_units: list[str] = []
     for name, cfg_path in zip(scenario_names, cfg_paths, strict=True):
-        cfg = load_config(cfg_path)
+        try:
+            cfg = load_config(cfg_path)
+        except ConfigError as exc:
+            raise ConfigError(f"{cfg_path}: {exc}") from exc
         if no_plots:
             cfg = dataclasses.replace(
                 cfg, outputs=dataclasses.replace(cfg.outputs, make_plots=False)
             )
         seed_override = seed if independent_seeds else common_seed
         progress = progress_factory(name) if progress_factory is not None else None
-        result = run(cfg, seed=seed_override, workers=int(workers), progress=progress)
-        write_outputs(
-            cfg,
-            result,
-            scenarios_dir / name,
-            overwrite=overwrite,
-            make_plots=None,
-        )
+        try:
+            result = run(cfg, seed=seed_override, workers=int(workers), progress=progress)
+            write_outputs(
+                cfg,
+                result,
+                scenarios_dir / name,
+                overwrite=overwrite,
+                make_plots=None,
+            )
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"{name}: {exc}") from None
         risk_tables[name] = risk_by_generation_from_result(result)
         time_units.append(str(cfg.simulation.time_step_unit))
         rows.append(
@@ -308,8 +321,8 @@ def run_compare_workflow(
 
 def build_compare_from_run_dirs(
     *,
-    run_dirs: dict[str, Path],
-    config_files: dict[str, str],
+    run_dirs: Mapping[str, Path] | Sequence[tuple[str, Path]],
+    config_files: Mapping[str, str],
     compare_dir: Path,
     overwrite: bool,
     no_plots: bool,
@@ -324,7 +337,8 @@ def build_compare_from_run_dirs(
     risk_tables: dict[str, pd.DataFrame] = {}
     time_units: list[str] = []
     base_seeds: list[int] = []
-    for sid, src in run_dirs.items():
+    run_items = list(run_dirs.items()) if isinstance(run_dirs, Mapping) else list(run_dirs)
+    for sid, src in run_items:
         src = Path(src)
         dst = scenarios_dir / sid
         if dst.exists():
@@ -436,6 +450,8 @@ def run_sweep_workflow(
     raw_values: list[object],
 ) -> SweepWorkflowResult:
     """Run one parameter sweep and assemble its standard report folder."""
+    if not raw_values:
+        raise ValueError("Sweep values must not be empty")
     out_dir = _ensure_output_dir(out_dir, overwrite=overwrite)
     base_cfg = load_config(base_cfg_path)
     if no_plots:
@@ -468,10 +484,16 @@ def run_sweep_workflow(
     for name, raw_value in zip(point_names, raw_values, strict=True):
         dct = base_cfg.to_dict()
         set_by_path(dct, str(param), raw_value)
-        cfg = from_dict(dct)
+        try:
+            cfg = from_dict(dct)
+        except ConfigError as exc:
+            raise ConfigError(f"{name}: {exc}") from exc
         seed_override = seed if independent_seeds else sweep_common_seed
-        result = run(cfg, seed=seed_override, workers=int(workers))
-        write_outputs(cfg, result, points_dir / name, overwrite=overwrite, make_plots=None)
+        try:
+            result = run(cfg, seed=seed_override, workers=int(workers))
+            write_outputs(cfg, result, points_dir / name, overwrite=overwrite, make_plots=None)
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"{name}: {exc}") from None
         summary_row = _summary_row(
             scenario=name,
             config_file="",
@@ -563,13 +585,16 @@ def run_gsa_workflow(
         )
         seed_strategy = "derived_common_seed"
 
-    gsa = run_gsa(
-        base_cfg,
-        spec,
-        base_seed=base_seed,
-        independent_seeds=bool(independent_seeds),
-        workers=int(workers),
-    )
+    try:
+        gsa = run_gsa(
+            base_cfg,
+            spec,
+            base_seed=base_seed,
+            independent_seeds=bool(independent_seeds),
+            workers=int(workers),
+        )
+    except (ConfigError, ValueError) as exc:
+        raise _GSAWorkflowAnalysisError(str(exc)) from exc
     gsa.metadata["seed_strategy"] = seed_strategy
     gsa.metadata["base_config_hash"] = base_cfg.config_hash()
     gsa.metadata["base_config_file"] = str(Path(base_cfg_path).name)

@@ -971,6 +971,93 @@ def test_cli_sweep_reproducible_outputs(tmp_path) -> None:
     ).read_bytes()
 
 
+def test_cli_sweep_invalid_param_path_is_usage_error(tmp_path, capsys) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+
+    try:
+        cli.main(
+            [
+                "sweep",
+                str(cfg_path),
+                "--out",
+                str(tmp_path / "sweep_out"),
+                "--param",
+                "simulation..time_steps",
+                "--values",
+                "1",
+                "--no-plots",
+            ]
+        )
+        raise AssertionError("Expected SystemExit")
+    except SystemExit as exc:
+        assert exc.code == 2
+
+    captured = capsys.readouterr()
+    assert "Invalid param path segment" in captured.err
+
+
+def test_cli_gsa_analysis_value_error_is_usage_error(tmp_path, capsys) -> None:
+    cfg_path = tmp_path / "config.yaml"
+    _write_small_config(cfg_path)
+    spec_path = tmp_path / "gsa_spec.yaml"
+    spec = {
+        "method": "prcc",
+        "samples": 5,
+        "metric": "quasi_extinction_probability",
+        "parameters": [
+            {
+                "path": "model.population.carrying_capacity",
+                "dist": "uniform",
+                "low": 10,
+                "high": 20,
+                "dtype": "int",
+            },
+            {
+                "path": "model.vital_rates.env_sd_survival",
+                "dist": "uniform",
+                "low": 0.0,
+                "high": 0.1,
+                "dtype": "float",
+            },
+            {
+                "path": "model.vital_rates.env_sd_fertility",
+                "dist": "uniform",
+                "low": 0.0,
+                "high": 0.1,
+                "dtype": "float",
+            },
+            {
+                "path": "simulation.time_steps",
+                "dist": "uniform",
+                "low": 2,
+                "high": 4,
+                "dtype": "int",
+            },
+        ],
+    }
+    spec_path.write_text(yaml.safe_dump(spec, sort_keys=True), encoding="utf-8")
+
+    try:
+        cli.main(
+            [
+                "gsa",
+                str(cfg_path),
+                "--spec",
+                str(spec_path),
+                "--out",
+                str(tmp_path / "gsa_out"),
+                "--no-plots",
+            ]
+        )
+        raise AssertionError("Expected SystemExit")
+    except SystemExit as exc:
+        assert exc.code == 2
+
+    captured = capsys.readouterr()
+    assert "Need n > k + 2 samples for PRCC" in captured.err
+
+
 def test_parameter_uncertainty_varies_between_replicates_but_is_reproducible(tmp_path) -> None:
     import csv
 

@@ -336,3 +336,31 @@ def test_project_workflows_do_not_reenter_cli_main(tmp_path, monkeypatch) -> Non
 
     assert (out_dir / "sweeps" / "cap_sweep" / "sweep_summary.csv").exists()
     assert (out_dir / "gsa" / "toy_gsa" / "gsa_indices.csv").exists()
+
+
+def test_project_compare_preserves_duplicate_scenario_ids(tmp_path) -> None:
+    cfg_path = tmp_path / "base.yaml"
+    _write_tiny_config(cfg_path, seed=222)
+    project_payload = {
+        "project_schema_version": 1,
+        "name": "duplicate compare project",
+        "scenarios": [{"id": "base", "config": "base.yaml"}],
+        "compare": {"enabled": True, "scenarios": ["base", "base"]},
+        "reporting": {"build_html": False, "build_pdf": False, "no_plots": True},
+    }
+    project_path = tmp_path / "project.yaml"
+    project_path.write_text(yaml.safe_dump(project_payload, sort_keys=True), encoding="utf-8")
+
+    from pypva.project import load_project, run_project
+
+    out_dir = tmp_path / "project_out"
+    run_project(
+        load_project(project_path),
+        out_dir,
+        overwrite=False,
+        seed=None,
+        workers=1,
+    )
+
+    rows = json.loads((out_dir / "compare" / "comparison_summary.json").read_text(encoding="utf-8"))
+    assert [row["scenario"] for row in rows] == ["base", "base"]
