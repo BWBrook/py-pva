@@ -22,7 +22,13 @@ from .project_output_contract import (
     required_project_root_files,
 )
 from .quasi_extinction import quasi_extinction_from_summary
-from .report_pack import ReportPackError, build_html_report, build_pdf_report
+from .report_pack import ReportPackError
+from .workflows import (
+    build_compare_from_run_dirs,
+    build_reports,
+    run_gsa_workflow,
+    run_sweep_workflow,
+)
 
 
 class ProjectError(ValueError):
@@ -690,10 +696,9 @@ def run_project(
         # Optional per-scenario manager report packs (run outputs only).
         if project.reporting.build_html:
             try:
-                build_html_report(
+                build_reports(
                     run_out,
-                    run_out / "report_html",
-                    overwrite=True,
+                    html_dir=run_out / "report_html",
                     no_plots=bool(project.reporting.no_plots),
                 )
             except (OSError, ValueError, ReportPackError) as exc:
@@ -703,10 +708,9 @@ def run_project(
 
         if project.reporting.build_pdf:
             try:
-                build_pdf_report(
+                build_reports(
                     run_out,
-                    run_out / "report.pdf",
-                    overwrite=True,
+                    pdf_path=run_out / "report.pdf",
                     no_plots=bool(project.reporting.no_plots),
                 )
             except (OSError, ValueError, ReportPackError) as exc:
@@ -741,126 +745,38 @@ def run_project(
             else [s.id for s in project.scenarios]
         )
         if len(compare_scenarios) >= 2:
-            compare_dir = out_dir / "compare"
-            _ensure_output_dir(compare_dir, overwrite=True)
-
-            compare_scenarios_dir = compare_dir / "scenarios"
-            compare_scenarios_dir.mkdir(parents=True, exist_ok=True)
-
-            compare_rows: list[dict[str, object]] = []
-            risk_tables: dict[str, list[dict[str, object]]] = {}
-            time_units: list[str] = []
-            base_seeds: list[int] = []
-
             for sid in compare_scenarios:
                 if sid not in scenario_out_dirs:
                     raise ProjectConfigError(f"compare: scenario not found: {sid!r}")
-                src = scenario_out_dirs[sid]
-                dst = compare_scenarios_dir / sid
-                if dst.exists():
-                    shutil.rmtree(dst)
-                shutil.copytree(src, dst)
-
-                summary = json.loads((src / "summary.json").read_text(encoding="utf-8"))
-                meta = json.loads((src / "run_metadata.json").read_text(encoding="utf-8"))
-                base_seeds.append(int(meta.get("base_seed", 0)))
-                time_units.append(str(summary.get("time_step_unit", "years")))
-
-                qx = quasi_extinction_from_summary(summary)
-                compare_rows.append(
-                    {
-                        "scenario": sid,
-                        "config_file": next(
-                            (s.config for s in project.scenarios if s.id == sid), str(sid)
-                        ),
-                        "scenario_dir": str(Path("scenarios") / sid),
-                        "config_hash": str(meta.get("config_hash", "")),
-                        "base_seed": int(meta.get("base_seed", 0)),
-                        "replicates": int(summary.get("replicates", 0)),
-                        "quasi_extinction_criterion": str(qx.criterion),
-                        "quasi_extinction_total_threshold": qx.total,
-                        "quasi_extinction_female_threshold": qx.female,
-                        "quasi_extinction_male_threshold": qx.male,
-                        "quasi_extinction_probability": float(
-                            summary.get("quasi_extinction_probability", float("nan"))
-                        ),
-                        "median_time_to_quasi_extinction": float(
-                            summary.get("median_time_to_quasi_extinction", float("nan"))
-                        ),
-                        "mean_time_to_quasi_extinction": float(
-                            summary.get("mean_time_to_quasi_extinction", float("nan"))
-                        ),
-                    }
+            run_dirs = {sid: scenario_out_dirs[sid] for sid in compare_scenarios}
+            config_files = {
+                sid: next((s.config for s in project.scenarios if s.id == sid), str(sid))
+                for sid in compare_scenarios
+            }
+            try:
+                build_compare_from_run_dirs(
+                    run_dirs=run_dirs,
+                    config_files=config_files,
+                    compare_dir=out_dir / "compare",
+                    overwrite=True,
+                    no_plots=bool(project.reporting.no_plots),
+                    independent_seeds=bool(project.compare.independent_seeds),
+                    # A project compare seed is metadata-only, matching the historical project
+                    # contract; the scenario runs above already carry any global seed override.
+                    seed_override=(
+                        int(project.compare.seed) if project.compare.seed is not None else None
+                    ),
                 )
+            except (OSError, ValueError) as exc:
+                raise ProjectRunError(f"compare: failed to assemble outputs: {exc}") from None
 
-                # Used only for plotting.
-                risk_rows = []
-                risk_path = src / "risk_by_generation.csv"
-                if risk_path.exists():
-                    import pandas as pd
-
-                    df = pd.read_csv(risk_path)
-                    risk_rows = df.to_dict(orient="records")
-                risk_tables[sid] = risk_rows
-
-            # Seed strategy metadata.
-            seed_strategy = "independent" if project.compare.independent_seeds else "existing_runs"
-            common_base_seed: int | None = None
-            if not project.compare.independent_seeds and base_seeds and len(set(base_seeds)) == 1:
-                common_base_seed = base_seeds[0]
-                seed_strategy = "config_seed_common"
-            if project.compare.seed is not None:
-                seed_strategy = "project_override"
-                common_base_seed = int(project.compare.seed)
-
-            # Write compare summary and metadata.
-            import pandas as pd
-
-            df_sum = pd.DataFrame(compare_rows)
-            df_sum.to_csv(compare_dir / "comparison_summary.csv", index=False, float_format="%.6f")
-            _write_json(compare_dir / "comparison_summary.json", compare_rows)
-            _write_json(
-                compare_dir / "compare_metadata.json",
-                {
-                    "package_version": __version__,
-                    "output_schema_version": int(CURRENT_OUTPUT_SCHEMA_VERSION),
-                    "seed_strategy": seed_strategy,
-                    "common_base_seed": common_base_seed,
-                    "scenarios": compare_rows,
-                },
-            )
-
-            if not project.reporting.no_plots:
-                plots_dir = compare_dir / "plots"
-                plots_dir.mkdir(parents=True, exist_ok=True)
-                import matplotlib.pyplot as plt
-
-                fig, ax = plt.subplots(figsize=(8, 5))
-                for sid in compare_scenarios:
-                    rows = risk_tables.get(sid, [])
-                    if not rows:
-                        continue
-                    df_r = pd.DataFrame(rows)
-                    ax.plot(
-                        df_r["generation"],
-                        df_r["fraction_at_or_below_threshold"],
-                        linewidth=2,
-                        label=sid,
-                    )
-                ax.set_xlabel(_time_step_xlabel(time_units))
-                ax.set_ylabel("Fraction at/below threshold")
-                ax.set_title("Quasi-extinction risk over time")
-                ax.legend()
-                fig.tight_layout()
-                fig.savefig(str(plots_dir / "risk_over_time.png"))
-                plt.close(fig)
+            compare_dir = out_dir / "compare"
 
             if project.reporting.build_html:
                 try:
-                    build_html_report(
+                    build_reports(
                         compare_dir,
-                        compare_dir / "report_html",
-                        overwrite=True,
+                        html_dir=compare_dir / "report_html",
                         no_plots=bool(project.reporting.no_plots),
                     )
                 except (OSError, ValueError, ReportPackError) as exc:
@@ -868,80 +784,52 @@ def run_project(
 
             if project.reporting.build_pdf:
                 try:
-                    build_pdf_report(
+                    build_reports(
                         compare_dir,
-                        compare_dir / "report.pdf",
-                        overwrite=True,
+                        pdf_path=compare_dir / "report.pdf",
                         no_plots=bool(project.reporting.no_plots),
                     )
                 except (OSError, ValueError, ReportPackError) as exc:
                     raise ProjectRunError(f"compare: failed to build PDF report: {exc}") from None
 
-    # --- Sweeps and GSA (delegated to the existing CLI entrypoints) ---
-    from . import cli as _cli
-
+    # --- Sweeps and GSA (shared library workflows) ---
     for sw in project.sweeps:
         cfg_path = project.resolve_path(
             next((s.config for s in project.scenarios if s.id == sw.base_scenario), "")
         )
-        sw_out = out_dir / "sweeps" / sw.id
-        cmd = [
-            "sweep",
-            str(cfg_path),
-            "--out",
-            str(sw_out),
-            "--param",
-            str(sw.param),
-            "--values",
-        ]
-        cmd += [_yaml_scalar_token(v) for v in sw.values]
-        cmd += [
-            "--workers",
-            str(int(workers) if workers is not None else int(project.execution.workers)),
-        ]
-        cmd += ["--overwrite"]
-        if project.reporting.no_plots:
-            cmd.append("--no-plots")
-        if seed is not None:
-            cmd += ["--seed", str(int(seed))]
-        elif sw.seed is not None:
-            cmd += ["--seed", str(int(sw.seed))]
-        if sw.independent_seeds:
-            cmd.append("--independent-seeds")
         try:
-            _cli.main(cmd)
-        except SystemExit as exc:  # pragma: no cover
-            raise ProjectRunError(f"sweep {sw.id!r} failed (exit {exc.code})") from None
+            run_sweep_workflow(
+                base_cfg_path=cfg_path,
+                out_dir=out_dir / "sweeps" / sw.id,
+                overwrite=True,
+                no_plots=bool(project.reporting.no_plots),
+                seed=int(seed) if seed is not None else sw.seed,
+                workers=int(workers) if workers is not None else int(project.execution.workers),
+                independent_seeds=bool(sw.independent_seeds),
+                param=str(sw.param),
+                raw_values=list(sw.values),
+            )
+        except (ConfigError, OSError, ValueError) as exc:
+            raise ProjectRunError(f"sweep {sw.id!r} failed: {exc}") from None
 
     for g in project.gsa:
         cfg_path = project.resolve_path(
             next((s.config for s in project.scenarios if s.id == g.base_scenario), "")
         )
         spec_path = project.resolve_path(g.spec)
-        g_out = out_dir / "gsa" / g.id
-        cmd = [
-            "gsa",
-            str(cfg_path),
-            "--spec",
-            str(spec_path),
-            "--out",
-            str(g_out),
-            "--workers",
-            str(int(workers) if workers is not None else int(project.execution.workers)),
-            "--overwrite",
-        ]
-        if project.reporting.no_plots:
-            cmd.append("--no-plots")
-        if seed is not None:
-            cmd += ["--seed", str(int(seed))]
-        elif g.seed is not None:
-            cmd += ["--seed", str(int(g.seed))]
-        if g.independent_seeds:
-            cmd.append("--independent-seeds")
         try:
-            _cli.main(cmd)
-        except SystemExit as exc:  # pragma: no cover
-            raise ProjectRunError(f"gsa {g.id!r} failed (exit {exc.code})") from None
+            run_gsa_workflow(
+                base_cfg_path=cfg_path,
+                spec_path=spec_path,
+                out_dir=out_dir / "gsa" / g.id,
+                overwrite=True,
+                no_plots=bool(project.reporting.no_plots),
+                seed=int(seed) if seed is not None else g.seed,
+                workers=int(workers) if workers is not None else int(project.execution.workers),
+                independent_seeds=bool(g.independent_seeds),
+            )
+        except (ConfigError, OSError, ValueError) as exc:
+            raise ProjectRunError(f"gsa {g.id!r} failed: {exc}") from None
 
     _emit(
         ProgressEvent(
@@ -952,12 +840,3 @@ def run_project(
         )
     )
     return out_dir
-
-
-def _yaml_scalar_token(value: object) -> str:
-    """Render a YAML scalar as a single command-line token (no newlines)."""
-    text = yaml.safe_dump(value, sort_keys=True)
-    lines = [ln for ln in text.splitlines() if ln.strip() and ln.strip() != "..."]
-    if not lines:
-        return "null"
-    return lines[0]

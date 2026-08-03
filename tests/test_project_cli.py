@@ -258,3 +258,81 @@ def test_project_cli_progress_prints_to_stderr(tmp_path, capsys) -> None:
     )
     captured = capsys.readouterr()
     assert "scenario 1/2: start" in captured.err
+
+
+def test_project_workflows_do_not_reenter_cli_main(tmp_path, monkeypatch) -> None:
+    """Project orchestration must execute study services directly."""
+    cfg_path = tmp_path / "base.yaml"
+    _write_tiny_config(cfg_path, seed=222)
+    spec_path = tmp_path / "gsa_spec.yaml"
+    spec_path.write_text(
+        yaml.safe_dump(
+            {
+                "method": "prcc",
+                "samples": 8,
+                "metric": "quasi_extinction_probability",
+                "parameters": [
+                    {
+                        "path": "model.population.carrying_capacity",
+                        "dist": "uniform",
+                        "low": 10,
+                        "high": 20,
+                        "dtype": "int",
+                    },
+                    {
+                        "path": "model.vital_rates.env_sd_survival",
+                        "dist": "uniform",
+                        "low": 0.0,
+                        "high": 0.1,
+                        "dtype": "float",
+                    },
+                ],
+            },
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
+
+    project_payload = {
+        "project_schema_version": 1,
+        "name": "service boundary project",
+        "scenarios": [{"id": "base", "config": "base.yaml"}],
+        "compare": {"enabled": False},
+        "sweeps": [
+            {
+                "id": "cap_sweep",
+                "base_scenario": "base",
+                "param": "model.population.carrying_capacity",
+                "values": [10, 20],
+            }
+        ],
+        "gsa": [
+            {
+                "id": "toy_gsa",
+                "base_scenario": "base",
+                "spec": "gsa_spec.yaml",
+            }
+        ],
+        "reporting": {"build_html": False, "build_pdf": False, "no_plots": True},
+    }
+    project_path = tmp_path / "project.yaml"
+    project_path.write_text(yaml.safe_dump(project_payload, sort_keys=True), encoding="utf-8")
+
+    def fail_cli_reentry(*_args, **_kwargs):
+        raise AssertionError("project workflow re-entered pypva.cli.main")
+
+    monkeypatch.setattr(cli, "main", fail_cli_reentry)
+
+    from pypva.project import load_project, run_project
+
+    out_dir = tmp_path / "project_out"
+    run_project(
+        load_project(project_path),
+        out_dir,
+        overwrite=False,
+        seed=None,
+        workers=1,
+    )
+
+    assert (out_dir / "sweeps" / "cap_sweep" / "sweep_summary.csv").exists()
+    assert (out_dir / "gsa" / "toy_gsa" / "gsa_indices.csv").exists()
