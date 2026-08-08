@@ -185,6 +185,11 @@ def test_woodhen_bundle_contract() -> None:
         assert topic in topics
     assert topics["environmental_draws"] == "approximate"
     assert topics["intervention_timing"] == "approximate"
+    count_item = next(
+        item for item in crosswalk["items"] if item["topic"] == "intervention_count_ambiguity"
+    )
+    assert "availability-limited" in count_item["note"]
+    assert "intervention outputs" in count_item["note"]
     inventory = yaml.safe_load((root / "provenance/source_parameter_inventory.yaml").read_text())
     for key in [
         "stasis",

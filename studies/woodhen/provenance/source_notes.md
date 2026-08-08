@@ -15,12 +15,15 @@ total-individual cap in Py-PVA. This avoids silently reusing pair counts as
 individual counts, but remains an approximation because Py-PVA does not expose
 annual Normal-K variation or the territory-pair plus-group ceiling.
 
-Scenario 3 preserves the source removal vector `[0, 1, 1, 0, 0, 0, 0]` by
-capturing one female and one male in each of classes 1 and 2 at time steps 1
-and 2. The source narrative calls this four pairs in total, while the code
-vector is ambiguous; this explicit-sex mapping is provisional. It releases 13
-females + 13 males in source class 1 at each of time steps 2–4. These are
-scheduled actions with the engine's documented start-of-step timing.
+Scenario 3 preserves the source removal vector `[0, 1, 1, 0, 0, 0, 0]` as
+scheduled capture attempts of up to one female and one male in each of classes
+1 and 2 at time steps 1 and 2. Realized removals are availability-limited
+(floor-at-zero) and are recorded in intervention outputs; they are not claimed
+to be exact captures in every replicate. The source narrative calls this four
+pairs in total, while the code vector is ambiguous; this explicit-sex mapping
+is provisional. It releases 13 females + 13 males in source class 1 at each of
+time steps 2–4. These are scheduled actions with the engine's documented
+start-of-step timing.
 The source's monogamy constraint is not silently assumed: Py-PVA's mating
 implementation is a mapped approximation and requires a parity study before
 interpretation.

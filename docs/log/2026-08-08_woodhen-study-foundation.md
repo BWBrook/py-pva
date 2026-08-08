@@ -32,3 +32,14 @@
   Woodhen rerun retained identical trajectory hashes, five scenarios, 1000
   replicates, horizons 40/40/40/5/75, no negative/NaN values, and visible
   provisional/current-revision metadata.
+
+## Scientific wording repair
+
+- Scenario-3 captures are documented as scheduled attempts of up to 1F+1M in
+  each of classes 1 and 2, with floor-at-zero availability limitation and
+  realized counts recorded in intervention outputs; no exact-per-replicate
+  capture claim is made.
+- Reviewer evidence from the 1000-replicate year-2 check was preserved:
+  realized four-bird removals were `{0: 4, 1: 15, 2: 135, 3: 428, 4: 418}`.
+- The machine-readable intervention crosswalk now carries the same
+  availability-limited wording and remains explicitly provisional.
