@@ -287,6 +287,10 @@ def _build_parser() -> argparse.ArgumentParser:
     study_fork.add_argument("bundle", help="Locked study bundle directory.")
     study_fork.add_argument("--out", required=True, help="New bundle directory.")
     study_fork.add_argument("--study-id", default=None)
+    study_refresh = study_sub.add_parser(
+        "refresh", help="Reseal an edited working revision while retaining its parent."
+    )
+    study_refresh.add_argument("bundle", help="Working study bundle directory.")
     proj_run.add_argument(
         "--seed",
         type=int,
@@ -1314,7 +1318,7 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.command == "study":
         try:
-            bundle = load_study(args.bundle)
+            bundle = load_study(args.bundle, verify=args.study_command != "refresh")
             if args.study_command == "validate":
                 print(
                     f"OK study_id={bundle.study_id} revision={bundle.revision_id} "
@@ -1327,6 +1331,15 @@ def main(argv: list[str] | None = None) -> None:
                 print(f"Parent revision: {bundle.revision_id}")
                 print(f"Revision: {forked.revision_id}")
                 return
+            if args.study_command == "refresh":
+                refreshed = bundle.refresh()
+                print(
+                    f"Refreshed working study: {refreshed.root}\n"
+                    f"Study status: {refreshed.revision.status}\n"
+                    f"Parent revision: {refreshed.revision.parent_revision}\n"
+                    f"Revision: {refreshed.revision_id}"
+                )
+                return
             if args.study_command == "run":
                 out_dir = bundle.run(
                     args.out,
@@ -1335,6 +1348,7 @@ def main(argv: list[str] | None = None) -> None:
                     overwrite=args.overwrite,
                 )
                 print(f"Wrote study outputs to: {out_dir}")
+                print(f"Study status: {bundle.revision.status}")
                 print(f"Study revision: {bundle.revision_id}")
                 return
         except StudyError as exc:

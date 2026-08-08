@@ -412,6 +412,15 @@ def _read_project_metadata(out_dir: Path) -> dict[str, object] | None:
     return payload if isinstance(payload, dict) else None
 
 
+def _bind_study_metadata(run_dir: Path, *, study_metadata: dict[str, object]) -> None:
+    """Refresh study identity on a reused numerical run without re-simulation."""
+    payload = _read_run_metadata(run_dir)
+    if payload is None:
+        raise ProjectRunError(f"Cannot bind study metadata to invalid run folder: {run_dir}")
+    payload.update({str(k): v for k, v in study_metadata.items()})
+    _write_json(run_dir / "run_metadata.json", payload)
+
+
 def _maybe_int(value: object) -> int | None:
     if value is None:
         return None
@@ -630,6 +639,8 @@ def run_project(
             run_out, expected_hash=expected_hash
         ):
             reused = True
+            if study_metadata:
+                _bind_study_metadata(run_out, study_metadata=study_metadata)
         else:
             # Clear mismatched/partial folders so the output dir is never a mix of multiple runs.
             if run_out.exists():

@@ -13,3 +13,22 @@
 - Bundle tests cover hash stability, coverage, tamper, confinement, relocation,
   fork lineage, and metadata binding; Woodhen configs validate under the
   current parser.
+
+## Repair pass
+
+- Tightened bundle confinement: symlink payloads, external/traversal project
+  dependencies, unsafe output/fork paths, and nested-manifest coverage are now
+  checked; locked manifests cannot be resealed through `create`.
+- Added working-fork `refresh`, preserving the exact locked parent hash, and
+  cache-safe metadata rebinding when a refreshed fork reuses numerical outputs.
+- Corrected Woodhen K mapping to explicit `2*K` individual caps, restored
+  inherited environmental/catastrophe/B-on-fec settings in scenarios 04/05,
+  and changed extinction thresholds to literal `total: 0`.
+- Preserved the source removal vector ambiguity with deterministic 1F+1M
+  captures in classes 1 and 2 at years 1 and 2; releases remain 13F+13M in
+  source class 1. Added a hashed source-parameter inventory and expanded the
+  machine-readable crosswalk.
+- Repair tests: 11 focused study tests and 164 full tests passed. Canonical
+  Woodhen rerun retained identical trajectory hashes, five scenarios, 1000
+  replicates, horizons 40/40/40/5/75, no negative/NaN values, and visible
+  provisional/current-revision metadata.

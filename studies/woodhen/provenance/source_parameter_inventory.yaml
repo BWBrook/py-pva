@@ -1,0 +1,44 @@
+schema_version: 1
+source_commit: 8727caa
+source_files:
+  - inst/extdata/woodhen/_woodhen_base.yaml
+  - inst/extdata/woodhen/01_no_mgmt.yaml
+  - inst/extdata/woodhen/02_pig_control.yaml
+  - inst/extdata/woodhen/03_captive_pig.yaml
+  - inst/extdata/woodhen/04_rodent_eradication.yaml
+  - inst/extdata/woodhen/05_future_baseline.yaml
+baseline:
+  years: 40
+  reps: 1000
+  surv: [0.35, 0.65, 0.85, 0.75, 0.75, 0.65, 0.5]
+  stasis: [0, 0, 0, 0, 0, 0, 0.25]
+  fecund: [0, 1.0, 2.0, 2.2, 2.0, 1.5, 0.5]
+  sex_ratio_init: 0.5
+  monogamy: true
+  n0: [9, 3, 2, 1, 1, 1, 1]
+  demographic_stochasticity: true
+  env_sd: 0.2
+  K: 10
+  K_sd: 1
+  cat_freq: 0.04
+  cat_surv: 0.5
+  cat_repro: 0.75
+  genetics: true
+  F_init: 0.2
+  lethal_equiv: [1, 0.3, 0.2, 0, 0, 0, 0]
+  B_on_fec: 0.1
+  Ne_N_ratio: 0.8
+  Ne_window: 10
+  purge_kappa: 4
+scenario_overrides:
+  no_mgmt: {years: 40, reps: 1000, K: 10}
+  pig_control: {K: 70, K_sd: 7}
+  captive_pig: {K: 70, K_sd: 7, removal_years: [1, 2], removal_vec: [0, 1, 1, 0, 0, 0, 0], release_years: [2, 3, 4], release_vec: [0, 13, 0, 0, 0, 0, 0]}
+  rodent_eradication: {years: 5, n0: [62, 17, 9, 6, 5, 3, 2], K: 325, K_sd: 35, surv: [0.6, 0.75, 0.85, 0.75, 0.75, 0.65, 0.5], fecund: [0, 1.8, 3.6, 3.96, 3.6, 3.0, 1.8], F_init: 0.4, lethal_equiv: [0.2, 0, 0, 0, 0, 0, 0], purge_kappa: 0}
+  future_baseline: {years: 75, n0: [497, 167, 82, 43, 24, 11, 3], K: 325, K_sd: 35, surv: [0.6, 0.75, 0.85, 0.75, 0.75, 0.65, 0.5], fecund: [0, 1.8, 3.6, 3.96, 3.6, 3.0, 1.8], F_init: 0.4, lethal_equiv: [0.2, 0, 0, 0, 0, 0, 0], purge_kappa: 0}
+inherited_settings:
+  env_sd: 0.2
+  cat_freq: 0.04
+  cat_surv: 0.5
+  cat_repro: 0.75
+  B_on_fec: 0.1

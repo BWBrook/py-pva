@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 
 from pypva.study import MANIFEST_NAME, StudyBundle, StudyError
 
@@ -78,3 +79,122 @@ def test_study_run_metadata_is_bound(tmp_path: Path) -> None:
     run_metadata = json.loads((out / "scenarios" / "toy" / "run_metadata.json").read_text())
     assert run_metadata["study_revision"] == bundle.revision_id
     assert run_metadata["study_lineage"] == [bundle.revision_id]
+
+
+def test_external_dependency_traversal_is_rejected(tmp_path: Path) -> None:
+    root = _bundle_tree(tmp_path)
+    outside = tmp_path / "outside.yaml"
+    outside.write_text((root / "configs" / "toy.yaml").read_text(), encoding="utf-8")
+    (root / "project.yaml").write_text(
+        (root / "project.yaml").read_text().replace("configs/toy.yaml", "../outside.yaml"),
+        encoding="utf-8",
+    )
+    with pytest.raises(StudyError, match="project dependency"):
+        StudyBundle.create(root, study_id="toy", project="project.yaml")
+
+
+def test_external_symlink_and_nested_manifest_rules(tmp_path: Path) -> None:
+    root = _bundle_tree(tmp_path)
+    outside = tmp_path / "outside.yaml"
+    outside.write_text("external", encoding="utf-8")
+    (root / "configs" / "linked.yaml").symlink_to(outside)
+    with pytest.raises(StudyError, match="Symlinked"):
+        StudyBundle.create(root, study_id="toy", project="project.yaml")
+
+    linked = root / "configs" / "linked.yaml"
+    linked.unlink()
+    nested = root / "nested"
+    nested.mkdir()
+    (nested / MANIFEST_NAME).write_text("declared nested manifest", encoding="utf-8")
+    bundle = StudyBundle.create(root, study_id="toy", project="project.yaml")
+    assert "nested/study_manifest.json" in bundle.revision.files
+
+
+def test_output_inside_source_and_locked_reseal_are_rejected(tmp_path: Path) -> None:
+    root = _bundle_tree(tmp_path)
+    bundle = StudyBundle.create(root, study_id="toy", project="project.yaml")
+    with pytest.raises(StudyError, match="output directory"):
+        bundle.run(root / "outputs")
+    with pytest.raises(StudyError, match="reseal"):
+        StudyBundle.create(root, study_id="toy", project="project.yaml")
+    with pytest.raises(StudyError, match="source bundle"):
+        bundle.fork(root / "nested-fork")
+
+
+def test_edit_refresh_preserves_parent_and_rebinds_cached_run(tmp_path: Path) -> None:
+    locked = StudyBundle.create(_bundle_tree(tmp_path), study_id="toy", project="project.yaml")
+    out = tmp_path / "shared-out"
+    locked.run(out, seed=123)
+    forked = locked.fork(tmp_path / "fork")
+    config = forked.root / "configs" / "toy.yaml"
+    config.write_text(config.read_text() + "\n# edited working study\n", encoding="utf-8")
+    refreshed = StudyBundle.load(forked.root, verify=False).refresh()
+    assert refreshed.revision_id != locked.revision_id
+    assert refreshed.revision.parent_revision == locked.revision_id
+    refreshed.run(out, seed=123, overwrite=True)
+    root_meta = json.loads((out / "project_metadata.json").read_text())
+    run_meta = json.loads((out / "scenarios" / "toy" / "run_metadata.json").read_text())
+    assert root_meta["study_revision"] == refreshed.revision_id
+    assert run_meta["study_revision"] == refreshed.revision_id
+    assert run_meta["study_lineage"] == [locked.revision_id, refreshed.revision_id]
+
+
+def test_woodhen_bundle_contract() -> None:
+    root = Path(__file__).parents[1] / "studies" / "woodhen"
+    bundle = StudyBundle.load(root)
+    assert bundle.revision.status == "provisional"
+    assert bundle.revision.metadata["source_inventory"].endswith("source_parameter_inventory.yaml")
+    project = yaml.safe_load((root / "project.yaml").read_text())
+    expected = {
+        "no_mgmt": (40, 20),
+        "pig_control": (40, 140),
+        "captive_pig": (40, 140),
+        "rodent_eradication": (5, 650),
+        "future_baseline": (75, 650),
+    }
+    assert [s["id"] for s in project["scenarios"]] == list(expected)
+    for scenario in project["scenarios"]:
+        cfg = yaml.safe_load((root / scenario["config"]).read_text())
+        assert cfg["simulation"]["replicates"] == 1000
+        assert cfg["simulation"]["time_steps"] == expected[scenario["id"]][0]
+        assert cfg["simulation"]["seed"] == 8727
+        assert cfg["simulation"]["quasi_extinction"]["total"] == 0
+        assert cfg["model"]["population"]["carrying_capacity"] == expected[scenario["id"]][1]
+    captive = yaml.safe_load((root / "configs/03_captive_pig.yaml").read_text())
+    removals = [a for a in captive["model"]["actions"] if a["kind"] == "harvest"]
+    assert len(removals) == 8
+    assert {(a["at_time_step"], a["sex"], tuple(a["classes"]), a["quota"]) for a in removals} == {
+        (1, "female", (1,), 1),
+        (1, "male", (1,), 1),
+        (1, "female", (2,), 1),
+        (1, "male", (2,), 1),
+        (2, "female", (1,), 1),
+        (2, "male", (1,), 1),
+        (2, "female", (2,), 1),
+        (2, "male", (2,), 1),
+    }
+    crosswalk = yaml.safe_load((root / "provenance/assumption_crosswalk.yaml").read_text())
+    topics = {item["topic"]: item["status"] for item in crosswalk["items"]}
+    for topic in [
+        "environmental_draws",
+        "intervention_timing",
+        "state_count_interpretation",
+        "pair_K_units",
+        "stage_plus_group",
+    ]:
+        assert topic in topics
+    assert topics["environmental_draws"] == "approximate"
+    assert topics["intervention_timing"] == "approximate"
+    inventory = yaml.safe_load((root / "provenance/source_parameter_inventory.yaml").read_text())
+    for key in [
+        "stasis",
+        "sex_ratio_init",
+        "monogamy",
+        "K_sd",
+        "B_on_fec",
+        "purge_kappa",
+        "cat_freq",
+        "cat_surv",
+        "cat_repro",
+    ]:
+        assert key in inventory["baseline"]

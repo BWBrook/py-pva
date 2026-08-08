@@ -11,6 +11,7 @@ import dataclasses
 import hashlib
 import json
 import shutil
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -36,6 +37,14 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return False
+    return True
 
 
 def _safe_rel(raw: str, *, context: str = "path") -> str:
@@ -105,10 +114,15 @@ class StudyBundle:
 
     @classmethod
     def load(cls, path: str | Path, *, verify: bool = True) -> StudyBundle:
-        root = Path(path).resolve()
+        raw_root = Path(path)
+        if raw_root.is_symlink():
+            raise StudyError("Study bundle root must not be a symlink")
+        root = raw_root.resolve()
         if not root.is_dir():
             raise StudyError(f"Study bundle is not a directory: {root}")
         manifest_path = root / MANIFEST_NAME
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            raise StudyError("Root study manifest must be a regular file")
         try:
             raw = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -172,6 +186,39 @@ class StudyBundle:
             bundle.verify()
         return bundle
 
+    def _dependency_paths(self) -> Iterable[Path]:
+        """Yield every project-declared dependency after strict bundle checks."""
+        try:
+            project = load_project(self.project_path)
+        except ProjectConfigError as exc:
+            raise StudyError(str(exc)) from exc
+        raw_paths = [s.config for s in project.scenarios] + [g.spec for g in project.gsa]
+        for raw in raw_paths:
+            rel = _safe_rel(raw, context="project dependency")
+            candidate_raw = self.root / rel
+            candidate = candidate_raw.resolve()
+            if not _inside(candidate, self.root):
+                raise StudyError(f"Project dependency resolves outside bundle: {raw!r}")
+            if candidate_raw.is_symlink() or not candidate.is_file() or not candidate_raw.is_file():
+                raise StudyError(f"Project dependency must be an in-bundle regular file: {raw!r}")
+            if rel not in self.revision.files:
+                raise StudyError(f"Project dependency is not declared: {raw!r}")
+            yield candidate
+
+    def _collect_files(self) -> dict[str, str]:
+        files: dict[str, str] = {}
+        manifest_path = self.root / MANIFEST_NAME
+        for path in sorted(self.root.rglob("*")):
+            if path.is_symlink():
+                raise StudyError(f"Symlinked bundle payload is not allowed: {path}")
+            if path.is_dir():
+                continue
+            if path == manifest_path:
+                continue
+            rel = _safe_rel(path.relative_to(self.root).as_posix(), context="file path")
+            files[rel] = _sha256(path)
+        return files
+
     @classmethod
     def create(
         cls,
@@ -185,18 +232,24 @@ class StudyBundle:
         metadata: dict[str, Any] | None = None,
     ) -> StudyBundle:
         """Create a manifest for an already-populated bundle directory."""
-        bundle_root = Path(root).resolve()
+        raw_root = Path(root)
+        if raw_root.is_symlink():
+            raise StudyError("Study bundle root must not be a symlink")
+        bundle_root = raw_root.resolve()
         if not bundle_root.is_dir():
             raise StudyError(f"Study bundle is not a directory: {bundle_root}")
+        if (bundle_root / MANIFEST_NAME).exists():
+            raise StudyError(
+                "Refusing to reseal an existing study manifest; use refresh() for "
+                "a working revision"
+            )
         _safe_rel(project, context="project")
         if state not in {"locked", "working"}:
             raise StudyError("state must be locked or working")
-        files: dict[str, str] = {}
-        for path in sorted(bundle_root.rglob("*")):
-            if not path.is_file() or path.name == MANIFEST_NAME:
-                continue
-            rel = path.relative_to(bundle_root).as_posix()
-            files[_safe_rel(rel, context="file path")] = _sha256(path)
+        files = cls(
+            bundle_root,
+            StudyRevision(study_id, "", state, parent_revision, project, status, {}, {}),
+        )._collect_files()
         if project not in files:
             raise StudyError(f"project file is missing: {project}")
         revision = StudyRevision(
@@ -211,24 +264,26 @@ class StudyBundle:
         )
         revision = dataclasses.replace(revision, revision_id=_revision_id(revision.to_manifest()))
         (bundle_root / MANIFEST_NAME).write_bytes(_canonical(revision.to_manifest()))
-        return cls.load(bundle_root)
+        bundle = cls.load(bundle_root)
+        tuple(bundle._dependency_paths())
+        return bundle
 
     def verify(self) -> None:
         declared = set(self.revision.files)
-        actual = {
-            p.relative_to(self.root).as_posix()
-            for p in self.root.rglob("*")
-            if p.is_file() and p.name != MANIFEST_NAME
-        }
+        actual = set(self._collect_files())
         if actual != declared:
             missing = sorted(declared - actual)
             extra = sorted(actual - declared)
             raise StudyError(f"Declared-file coverage mismatch (missing={missing}, extra={extra})")
         for rel, expected in self.revision.files.items():
-            if _sha256(self.root / rel) != expected:
+            target = self.root / rel
+            if target.is_symlink() or not target.is_file():
+                raise StudyError(f"Declared payload is not a regular file: {rel}")
+            if _sha256(target) != expected:
                 raise StudyError(f"Study bundle tamper detected: {rel}")
         if self.revision.revision_id != _revision_id(self.revision.to_manifest()):
             raise StudyError("Study revision hash no longer matches manifest")
+        tuple(self._dependency_paths())
 
     def fork(self, destination: str | Path, *, study_id: str | None = None) -> StudyBundle:
         """Copy this revision into an explicitly derivative working study."""
@@ -236,9 +291,12 @@ class StudyBundle:
         if self.state != "locked":
             raise StudyError("Only a locked revision can be forked")
         dest = Path(destination).resolve()
+        if _inside(dest, self.root):
+            raise StudyError("Fork destination must be outside the source bundle")
         if dest.exists():
             raise StudyError(f"Fork destination already exists: {dest}")
         shutil.copytree(self.root, dest)
+        (dest / MANIFEST_NAME).unlink()
         return self.create(
             dest,
             study_id=study_id or self.study_id,
@@ -247,6 +305,23 @@ class StudyBundle:
             parent_revision=self.revision_id,
             status=self.revision.status,
             metadata={**self.revision.metadata, "forked_from": self.revision_id},
+        )
+
+    def refresh(self) -> StudyBundle:
+        """Reseal an edited working revision while retaining its parent hash."""
+        if self.state != "working":
+            raise StudyError("Only a working revision can be refreshed")
+        self._collect_files()
+        tuple(self._dependency_paths())
+        (self.root / MANIFEST_NAME).unlink()
+        return self.create(
+            self.root,
+            study_id=self.study_id,
+            project=self.revision.project,
+            state="working",
+            parent_revision=self.revision.parent_revision,
+            status=self.revision.status,
+            metadata=self.revision.metadata,
         )
 
     def run(
@@ -259,6 +334,9 @@ class StudyBundle:
     ) -> Path:
         """Run the bundle's project while binding study identity into outputs."""
         self.verify()
+        resolved_out = Path(out_dir).resolve()
+        if _inside(resolved_out, self.root):
+            raise StudyError("Study output directory must be outside the source bundle")
         try:
             project = load_project(self.project_path)
             return run_project(
@@ -283,8 +361,8 @@ class StudyBundle:
             raise StudyError(str(exc)) from exc
 
 
-def load_study(path: str | Path) -> StudyBundle:
-    return StudyBundle.load(path)
+def load_study(path: str | Path, *, verify: bool = True) -> StudyBundle:
+    return StudyBundle.load(path, verify=verify)
 
 
 __all__ = [
