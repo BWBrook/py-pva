@@ -51,6 +51,7 @@ from .project_output_contract import (
 )
 from .report_pack import ReportPackError, build_html_report, build_pdf_report
 from .reporting import Reporter
+from .study import StudyError, load_study
 from .workflows import (
     _GSAWorkflowAnalysisError,
     parse_sweep_tokens,
@@ -271,6 +272,21 @@ def _build_parser() -> argparse.ArgumentParser:
     proj_run.add_argument(
         "--overwrite", action="store_true", help="Allow writing into a non-empty output directory."
     )
+
+    study_p = sub.add_parser("study", help="Validate, fork, or run a strict-v1 study bundle.")
+    study_sub = study_p.add_subparsers(dest="study_command", required=True)
+    study_val = study_sub.add_parser("validate", help="Verify a study manifest and all files.")
+    study_val.add_argument("bundle", help="Study bundle directory.")
+    study_run = study_sub.add_parser("run", help="Run the project recipe in a study bundle.")
+    study_run.add_argument("bundle", help="Study bundle directory.")
+    study_run.add_argument("--out", required=True, help="Output directory.")
+    study_run.add_argument("--overwrite", action="store_true")
+    study_run.add_argument("--seed", type=int, default=None)
+    study_run.add_argument("--workers", type=int, default=None)
+    study_fork = study_sub.add_parser("fork", help="Fork a locked study into a working revision.")
+    study_fork.add_argument("bundle", help="Locked study bundle directory.")
+    study_fork.add_argument("--out", required=True, help="New bundle directory.")
+    study_fork.add_argument("--study-id", default=None)
     proj_run.add_argument(
         "--seed",
         type=int,
@@ -1295,6 +1311,36 @@ def main(argv: list[str] | None = None) -> None:
 
         print(f"Wrote HTML report to: {out_dir}")
         return
+
+    if args.command == "study":
+        try:
+            bundle = load_study(args.bundle)
+            if args.study_command == "validate":
+                print(
+                    f"OK study_id={bundle.study_id} revision={bundle.revision_id} "
+                    f"state={bundle.state} status={bundle.revision.status}"
+                )
+                return
+            if args.study_command == "fork":
+                forked = bundle.fork(args.out, study_id=args.study_id)
+                print(f"Wrote fork: {forked.root}")
+                print(f"Parent revision: {bundle.revision_id}")
+                print(f"Revision: {forked.revision_id}")
+                return
+            if args.study_command == "run":
+                out_dir = bundle.run(
+                    args.out,
+                    seed=args.seed,
+                    workers=args.workers,
+                    overwrite=args.overwrite,
+                )
+                print(f"Wrote study outputs to: {out_dir}")
+                print(f"Study revision: {bundle.revision_id}")
+                return
+        except StudyError as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(2) from exc
+        raise SystemExit("Unknown study subcommand")
 
     if args.command == "project":
         if args.project_command == "init":

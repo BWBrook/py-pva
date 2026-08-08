@@ -58,3 +58,4 @@ pva explain example_params.yaml
 - `docs/release_process.md` — how 1.0 RC/final releases are cut (and what is stable vs experimental)
 - `docs/citing.md` — how to cite py-pva (and how to record run provenance)
 - `docs/decisions.md` — non-trivial engineering decisions and rationale
+- `docs/study_bundles.md` — strict-v1 content-addressed studies and Woodhen reference bundle

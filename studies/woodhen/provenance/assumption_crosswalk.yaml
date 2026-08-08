@@ -1,0 +1,12 @@
+schema_version: 1
+translation_status: provisional
+source_commit: 8727caa
+validation_statement: Calibration/reconstruction is not independent validation; observation records are heterogeneous.
+items:
+  - {topic: mating_monogamy, source: rPVA monogamy=TRUE, py_pva: age-sex reproduction with male_birth_prop, status: approximate, note: Explicit pair-bond constraint is not represented as exact parity.}
+  - {topic: environmental_draws, source: env_sd=0.2 lognormal/beta, py_pva: env_sd_survival/env_sd_fertility=0.2, status: mapped, note: Distribution family and shared-draw semantics require parity validation.}
+  - {topic: annual_K, source: Normal K with stages-2+ ceiling, py_pva: strict total posthoc_cap, status: approximate, note: Territory-pair plus-group ceiling is not an exposed Py-PVA estimand.}
+  - {topic: intervention_timing, source: removal/release years, py_pva: start-of-step at_time_step actions, status: mapped, note: Time origin and action ordering are explicit; calendar labels remain source metadata.}
+  - {topic: lethal_equivalent_purging, source: dynamic lethal-equivalent purging, py_pva: static inbreeding-depression proxy, status: approximate, note: purge_kappa is recorded but dynamic allele purging is unsupported.}
+  - {topic: rng_streams, source: rPVA RNG implementation, py_pva: SeedSequence per-replicate streams plus common base seed, status: approximate, note: Reproducible Py-PVA runs are not statistical RNG parity.}
+  - {topic: observations, source: heterogeneous survey/calibration records, py_pva: no validation data embedded, status: unsupported, note: This bundle contains no independent validation dataset.}

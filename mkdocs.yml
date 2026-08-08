@@ -38,6 +38,7 @@ nav:
   - Plugins: plugins.md
   - Desktop: desktop.md
   - Project Files: project_files.md
+  - Study Bundles: study_bundles.md
   - GIS Ingestion: gis_ingestion.md
   - Workflow: workflow.md
   - Citing: citing.md
@@ -75,6 +76,7 @@ nav:
       - 2025-12-15 — WP-070..072 Reporting + Examples: log/2025-12-15_wp070-072_reporting-and-examples.md
       - 2025-12-15 — WP-080..081 Performance + Scaling: log/2025-12-15_wp080-081_parallel-workers-and-benchmarks.md
       - Index: log/README.md
+      - 2026-08-08 — Woodhen Study Foundation: log/2026-08-08_woodhen-study-foundation.md
 
 theme:
   name: mkdocs

@@ -121,3 +121,9 @@ Optional (root), depending on project definition:
 - If an output folder declares a schema version **newer** than this build supports, commands fail fast with a clear
   message telling you to upgrade py-pva.
 - If required artefacts are missing, commands fail with a clear “missing file” message.
+## Study-linked metadata
+
+Runs produced through `pva study run` retain the normal run contract and add
+study identity fields (`study_id`, `study_revision`, optional parent revision,
+status, and lineage) to `run_metadata.json`; the same fields are recorded in
+`project_metadata.json`.

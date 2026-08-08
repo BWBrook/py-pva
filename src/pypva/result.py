@@ -23,6 +23,11 @@ class RunMetadata:
     platform: str
     numpy_version: str
     pandas_version: str
+    study_id: str | None = None
+    study_revision: str | None = None
+    study_parent_revision: str | None = None
+    study_status: str | None = None
+    study_lineage: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -36,6 +41,11 @@ class RunMetadata:
             "platform": self.platform,
             "numpy_version": self.numpy_version,
             "pandas_version": self.pandas_version,
+            "study_id": self.study_id,
+            "study_revision": self.study_revision,
+            "study_parent_revision": self.study_parent_revision,
+            "study_status": self.study_status,
+            "study_lineage": list(self.study_lineage),
         }
 
     @staticmethod
@@ -66,6 +76,21 @@ class RunMetadata:
             platform=str(_req("platform")),
             numpy_version=str(_req("numpy_version")),
             pandas_version=str(_req("pandas_version")),
+            study_id=(str(payload["study_id"]) if payload.get("study_id") is not None else None),
+            study_revision=(
+                str(payload["study_revision"])
+                if payload.get("study_revision") is not None
+                else None
+            ),
+            study_parent_revision=(
+                str(payload["study_parent_revision"])
+                if payload.get("study_parent_revision") is not None
+                else None
+            ),
+            study_status=(
+                str(payload["study_status"]) if payload.get("study_status") is not None else None
+            ),
+            study_lineage=[str(x) for x in payload.get("study_lineage", [])],
         )
 
 
@@ -92,6 +117,11 @@ class PVAResult:
         base_seed: int,
         replicate_seeds: list[int],
         output_schema_version: int = CURRENT_OUTPUT_SCHEMA_VERSION,
+        study_id: str | None = None,
+        study_revision: str | None = None,
+        study_parent_revision: str | None = None,
+        study_status: str | None = None,
+        study_lineage: list[str] | None = None,
     ) -> RunMetadata:
         return RunMetadata(
             schema_version=int(schema_version),
@@ -104,4 +134,9 @@ class PVAResult:
             platform=_platform.platform(),
             numpy_version=np.__version__,
             pandas_version=pd.__version__,
+            study_id=study_id,
+            study_revision=study_revision,
+            study_parent_revision=study_parent_revision,
+            study_status=study_status,
+            study_lineage=list(study_lineage or []),
         )

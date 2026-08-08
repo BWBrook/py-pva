@@ -1,0 +1,11 @@
+schema_version: 11
+simulation: {time_steps: 5, replicates: 1000, quasi_extinction: {criterion: any, total: 2, female: null, male: null}, demo_noise: true, env_noise: true, seed: 8727, time_step_unit: years, time_step_length: 1.0}
+model:
+  structure: {kind: age}
+  trends: {}
+  vital_rates: {female_survival: [0.6, 0.75, 0.85, 0.75, 0.75, 0.65, 0.5], male_survival: [0.6, 0.75, 0.85, 0.75, 0.75, 0.65, 0.5], female_fertility: [0.0, 1.8, 3.6, 3.96, 3.6, 3.0, 1.8], male_fertility: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], env_sd_survival: 0.0, env_sd_fertility: 0.0}
+  population: {initial_females: [62, 17, 9, 6, 5, 3, 2], initial_males: [62, 17, 9, 6, 5, 3, 2], carrying_capacity: 325, density_dependence: posthoc_cap, reproduction_age: 1, male_birth_prop: 0.5}
+  genetics: {enabled: true, initial_inbreeding_coefficient: 0.4, ne_n_ratio: 0.8, ne_window: 10, inbreeding_depression: {enabled: true, lethal_equivalents_survival: 0.2, b_on_fertility: 0.0, survival_classes: [0]}}
+  actions: []
+  catastrophe: {events: []}
+outputs: {make_plots: false}

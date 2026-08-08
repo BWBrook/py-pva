@@ -1,5 +1,12 @@
 # Roadmap — 1.0 Release + Practitioner Onboarding + Platform Hardening
 
+## Woodhen reference-study foundation (2026-08-08)
+
+- [x] Strict-v1 content-addressed study bundles, explicit forks, and
+  study-linked project-run metadata.
+- [x] Provisional five-scenario Woodhen translation with provenance and
+  assumption crosswalk; no parity or validation claim.
+
 This roadmap is built for the operating mode:
 
 > “Follow the roadmap.”

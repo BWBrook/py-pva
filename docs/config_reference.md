@@ -1174,3 +1174,7 @@ The output folder contains:
 - `gsa_indices.csv`: one row per parameter with PRCC and |PRCC|
 - `gsa_metadata.json`: sampling method, seed strategy, base seed, and parameter definitions
 - `plots/prcc_bar.png`: a quick-look bar chart of PRCC values (when plots are enabled)
+## Study bundle recipes
+
+Study identity is intentionally separate from `PVAProject` execution recipes.
+See `docs/study_bundles.md` for the strict-v1 manifest and CLI commands.

@@ -1,0 +1,11 @@
+schema_version: 11
+simulation: {time_steps: 40, replicates: 1000, quasi_extinction: {criterion: any, total: 2, female: null, male: null}, demo_noise: true, env_noise: true, seed: 8727, time_step_unit: years, time_step_length: 1.0}
+model:
+  structure: {kind: age}
+  trends: {}
+  vital_rates: {female_survival: [0.35, 0.65, 0.85, 0.75, 0.75, 0.65, 0.5], male_survival: [0.35, 0.65, 0.85, 0.75, 0.75, 0.65, 0.5], female_fertility: [0.0, 1.0, 2.0, 2.2, 2.0, 1.5, 0.5], male_fertility: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], env_sd_survival: 0.2, env_sd_fertility: 0.2}
+  population: {initial_females: [9, 3, 2, 1, 1, 1, 1], initial_males: [9, 3, 2, 1, 1, 1, 1], carrying_capacity: 70, density_dependence: posthoc_cap, reproduction_age: 1, male_birth_prop: 0.5}
+  genetics: {enabled: true, initial_inbreeding_coefficient: 0.2, ne_n_ratio: 0.8, ne_window: 10, inbreeding_depression: {enabled: true, lethal_equivalents_survival: 1.5, b_on_fertility: 0.1, survival_classes: [0, 1, 2]}}
+  actions: []
+  catastrophe: {events: [{id: cyclone, probability: 0.04, survival_multiplier: 0.5, fertility_multiplier: 0.75}]}
+outputs: {make_plots: false}

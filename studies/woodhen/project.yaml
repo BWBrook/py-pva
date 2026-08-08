@@ -1,0 +1,20 @@
+project_schema_version: 1
+name: woodhen_reference_provisional
+description: >-
+  Provisional Py-PVA translation of the Lord Howe Island woodhen reference study;
+  this is a reproducible study bundle, not an independent validation or parity result.
+scenarios:
+  - {id: no_mgmt, config: configs/01_no_mgmt.yaml}
+  - {id: pig_control, config: configs/02_pig_control.yaml}
+  - {id: captive_pig, config: configs/03_captive_pig.yaml}
+  - {id: rodent_eradication, config: configs/04_rodent_eradication.yaml}
+  - {id: future_baseline, config: configs/05_future_baseline.yaml}
+compare:
+  enabled: true
+  scenarios: null
+  seed: 8727
+  independent_seeds: false
+sweeps: []
+gsa: []
+execution: {workers: 1}
+reporting: {build_html: false, build_pdf: false, no_plots: true}

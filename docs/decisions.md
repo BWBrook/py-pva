@@ -1,5 +1,16 @@
 # Decisions
 
+## 2026-08-08 — Strict-v1 content-addressed study identity
+
+**Decision:** Keep study identity in a separate `StudyBundle`/`StudyRevision`
+layer. A locked revision hashes a canonical manifest plus SHA-256 digests for
+every declared relative file; forks are working revisions with explicit parent
+hashes. `PVAProject` remains the execution recipe.
+
+**Rationale:** Reproducible reference studies need relocation and tamper
+detection without conflating scientific content identity with execution
+orchestration. The Woodhen translation is explicitly provisional.
+
 This document records non-trivial or potentially irreversible decisions.
 Add a new entry whenever you make a choice that meaningfully constrains future work.
 

@@ -370,6 +370,7 @@ def write_project_outputs_metadata_full(
     scenario_runs: list[dict[str, object]],
     seed_override: int | None = None,
     workers_override: int | None = None,
+    study_metadata: dict[str, object] | None = None,
 ) -> None:
     payload: dict[str, object] = {
         "package_version": __version__,
@@ -382,6 +383,8 @@ def write_project_outputs_metadata_full(
         payload["seed_override"] = int(seed_override)
     if workers_override is not None:
         payload["workers_override"] = int(workers_override)
+    if study_metadata:
+        payload.update({str(k): v for k, v in study_metadata.items()})
     (out_dir / "project_metadata.json").write_text(
         json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
@@ -544,6 +547,7 @@ def run_project(
     seed: int | None,
     workers: int | None,
     progress: ProgressCallback | None = None,
+    study_metadata: dict[str, object] | None = None,
 ) -> Path:
     """Run a multi-scenario project end-to-end and write a structured output folder."""
 
@@ -566,6 +570,7 @@ def run_project(
         scenario_runs=[],
         seed_override=seed,
         workers_override=workers,
+        study_metadata=study_metadata,
     )
 
     scenarios_dir = out_dir / "scenarios"
@@ -647,6 +652,36 @@ def run_project(
             result = run_pva(
                 cfg, seed=resume_seed, workers=effective_workers, progress=_scenario_progress
             )
+            if study_metadata:
+                lineage_raw = study_metadata.get("study_lineage", [])
+                lineage = lineage_raw if isinstance(lineage_raw, list) else []
+                result = dataclasses.replace(
+                    result,
+                    metadata=dataclasses.replace(
+                        result.metadata,
+                        study_id=(
+                            str(study_metadata["study_id"])
+                            if study_metadata.get("study_id") is not None
+                            else None
+                        ),
+                        study_revision=(
+                            str(study_metadata["study_revision"])
+                            if study_metadata.get("study_revision") is not None
+                            else None
+                        ),
+                        study_parent_revision=(
+                            str(study_metadata["study_parent_revision"])
+                            if study_metadata.get("study_parent_revision") is not None
+                            else None
+                        ),
+                        study_status=(
+                            str(study_metadata["study_status"])
+                            if study_metadata.get("study_status") is not None
+                            else None
+                        ),
+                        study_lineage=[str(x) for x in lineage],
+                    ),
+                )
             run_out = write_run_outputs(
                 cfg,
                 result,
@@ -735,6 +770,7 @@ def run_project(
         ],
         seed_override=seed,
         workers_override=workers,
+        study_metadata=study_metadata,
     )
 
     # --- Compare (built from existing scenario run folders; no re-simulation) ---
