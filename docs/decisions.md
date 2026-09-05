@@ -14,6 +14,18 @@ orchestration. The Woodhen translation is explicitly provisional.
 This document records non-trivial or potentially irreversible decisions.
 Add a new entry whenever you make a choice that meaningfully constrains future work.
 
+## 2026-08-09 — Local Woodhen workbench boundary
+
+**Decision:** Keep the first browser workbench as an optional NiceGUI adapter
+over the existing Python study/project services. It binds to localhost, writes
+only to an external revision-addressed workspace, and permits exactly one
+cyclone-probability sensitivity fork from the locked Woodhen revision.
+
+**Rationale:** A thin, service-backed journey makes provenance and confinement
+visible without introducing a second simulation path or an unrestricted model
+editor. The comparison is explicitly within-model evidence for a provisional
+translation, not rPVA parity or empirical validation.
+
 ## 2026-08-03 — Lean core and frozen config migration adapter
 
 **Decision:** Keep the v11 schema as the canonical stable configuration

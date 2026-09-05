@@ -12,10 +12,20 @@ This section is a rolling “next release” buffer.
 Add entries here as changes land on `main`. When cutting a release candidate or release, move the relevant bullets into
 the dated release section.
 
+### Added
+
+- Add strict, content-addressed study bundles with verified fork lineage and a
+  provisional five-scenario Woodhen reference translation.
+- Add an optional localhost-only Woodhen browser workbench for the bounded
+  reproduce, one-field fork, run, and matched comparison journey.
+
 ### Changed
 
 - Move the active development/runtime baseline from Python 3.12 to Python 3.14, including package metadata, CI,
   bootstrap instructions, and local desktop build tooling.
+- Share one replicate engine between serial and parallel simulation, isolate
+  legacy config migrations, and route CLI/project analytical workflows through
+  common library services.
 
 ## 1.0.0 — 2025-12-18
 

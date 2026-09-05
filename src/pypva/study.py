@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from .progress import ProgressCallback
 from .project import ProjectConfigError, ProjectRunError, load_project, run_project
 
 STUDY_SCHEMA_VERSION = 1
@@ -331,6 +332,7 @@ class StudyBundle:
         seed: int | None = None,
         workers: int | None = None,
         overwrite: bool = False,
+        progress: ProgressCallback | None = None,
     ) -> Path:
         """Run the bundle's project while binding study identity into outputs."""
         self.verify()
@@ -345,6 +347,7 @@ class StudyBundle:
                 overwrite=overwrite,
                 seed=seed,
                 workers=workers,
+                progress=progress,
                 study_metadata={
                     "study_id": self.study_id,
                     "study_revision": self.revision_id,

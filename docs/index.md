@@ -59,3 +59,4 @@ pva explain example_params.yaml
 - `docs/citing.md` — how to cite py-pva (and how to record run provenance)
 - `docs/decisions.md` — non-trivial engineering decisions and rationale
 - `docs/study_bundles.md` — strict-v1 content-addressed studies and Woodhen reference bundle
+- `docs/workbench.md` — optional local browser journey for the locked Woodhen study

@@ -7,6 +7,13 @@
 - [x] Provisional five-scenario Woodhen translation with provenance and
   assumption crosswalk; no parity or validation claim.
 
+## Local Woodhen workbench (2026-08-09)
+
+- [x] Optional NiceGUI browser slice: verify/open, reproduce, one bounded
+  cyclone-probability fork, run, and matched `no_mgmt` comparison.
+- [ ] Future work may broaden the workbench only after scientific review; it
+  must not silently turn a provisional translation into validation evidence.
+
 This roadmap is built for the operating mode:
 
 > “Follow the roadmap.”
