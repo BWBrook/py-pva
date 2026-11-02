@@ -1,5 +1,7 @@
 # py-pva — Population Viability Analysis in Python
 
+> **Status:** developed in the open as a working record. This is work in progress: contents may change, and nothing here is peer-reviewed unless stated.
+
 py-pva is an **offline-first**, **reproducible** Population Viability Analysis (PVA) toolkit aimed at conservation
 practitioners, students, and ecologists.
 
