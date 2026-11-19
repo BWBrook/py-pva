@@ -1,6 +1,6 @@
 # AGENTS: py-pva (Population Viability Analysis in Python)
 
-This file defines how you, the Codex CLI agent, must work **in this repository**.
+These instructions apply to agents working in this repository.
 If there is a conflict between global agent rules and this file, **this file wins** for this repo.
 
 ## 1. Mission
@@ -20,20 +20,13 @@ Your job is to:
 * **Deterministic runs**: given the same config + seed, outputs must be reproducible.
 * **Quality gates**: lint + type check + tests must pass before merging.
 * **Artefact-driven verification**: code that “runs” is not enough; outputs must be inspected and sanity-checked.
-* **Minimal human interruption**: only ask questions if truly blocked. Otherwise, decide and record.
+* **Minimal human interruption**: ask Barry when a material decision or blocker needs his input. Resolve routine choices directly.
 
 ## 3. Repo hygiene and documentation discipline
 
-You must keep these documents up to date:
-
-* `docs/roadmap.md` — living plan and backlog
-* `docs/decisions.md` — record irreversible/non-trivial decisions (with rationale)
-* `docs/log/` — chronological engineering log files (create this directory if absent)
-* `docs/questions_for_human.md` — only when blocked or when a decision truly needs human intent
-
-At the end of each work session (or substantial change):
-
-* write a short entry in `docs/log/` describing what changed, what you verified, and what’s next.
+* Keep the plan and backlog current in `docs/roadmap.md`.
+* Record irreversible or non-trivial decisions and their rationale in `docs/decisions.md`.
+* Use `docs/log/` when recording changes, verification, or next steps would help a future handoff.
 
 ## 4. Engineering standards
 
@@ -73,47 +66,24 @@ Tests must include:
   * seed schedule,
   * python/platform version.
 
-## 5. Artefact Review Cycle (mandatory)
+## 5. Roadmap and artefact checks
 
-* When instructed ‘Follow the roadmap’, pick the first unchecked WP in docs/roadmap.md, implement end‑to‑end, keep CI green, mark complete, log it, don’t ask questions unless blocked.
-* Reordering priorities requires justification in docs/decisions.md and docs/log/.
-* If queue empty, stop and report it needs more work promoted.
+When asked to follow the roadmap, take the next queued item in `docs/roadmap.md` through to completion. Keep CI green, mark completed work in the roadmap, and record material priority changes in `docs/decisions.md`. Report when the queue is empty.
 
-For any meaningful change (new feature, refactor, release prep), you must run this cycle:
+Verify the changed behaviour and affected scientific invariants. Build the wheel and sdist when packaging changes, and build the docs site when documentation changes. Build both for release preparation.
 
-1. **Build artefacts**
+For simulation or output changes, generate a representative example output folder from `example_params.yaml` (or the canonical example config) and inspect the resulting tables and plots. Check the following expectations using toy scenarios.
 
-   * Build wheel + sdist.
-   * Build docs site.
-   * Produce at least one example run output folder from `example_params.yaml` (or the canonical example config).
+* evolution is deterministic and behaves as expected with noise off,
+* catastrophe probability 1.0 produces strong population drops,
+* carrying capacity bounds totals,
+* outputs contain no NaNs or negative counts.
 
-2. **Sanity**
+Fix material issues and rerun the affected checks. Report material findings in the handoff.
 
-   * Confirm outputs are plausible for at least one toy scenario:
+## 6. How to ask Barry
 
-     * no noise → deterministic evolution behaves as expected,
-     * catastrophe probability 1.0 produces strong population drops,
-     * carrying capacity actually bounds totals.
-   * Confirm no NaNs/negative counts appear.
-
-3. **Interpretation**
-
-   * Inspect produced tables/plots.
-   * Write 3–7 bullets in the latest `docs/log/*.md` entry summarizing what you saw and whether it matched expectations.
-
-4. **Iteration**
-
-   * If anything looks wrong, fix and repeat until coherent.
-
-Do not claim completion without completing this cycle.
-
-## 6. How to ask the human
-
-Only ask questions if blocked. When you do:
-
-* write numbered questions into `docs/questions_for_human.md`,
-* keep them short, specific, and decision-oriented,
-* include what you already tried and what default you propose.
+Ask Barry directly when a material decision or blocker needs his input. State what you tried and the default you propose. Record the question in `docs/questions_for_human.md` when future work depends on it.
 
 ## 7. Deliverables for the PI review (zip-based)
 
