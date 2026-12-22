@@ -10,6 +10,11 @@ Chief of Staff, Goal Composer, named action-agent, and delegate-then-stop
 machinery is retired. Work directly in Py-PVA with native subagents when they
 provide real parallelism or an independent check.
 
+> **Update, 2026-12-23.** Barry has changed the order of work. The Woodhen study now follows rPVA (see
+> `docs/log/2026-12-23_woodhen-rpva-alignment.md`), and a guided model builder for non-specialists comes next. Where the
+> sections below defer general model building, or describe Woodhen as going extinct in every replicate, they are out of
+> date.
+
 ## The project in one paragraph
 
 Py-PVA is intended to become a professional, offline-first population

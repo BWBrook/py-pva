@@ -382,6 +382,13 @@ def _migrate_v10_to_v11(data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _migrate_v11_to_v12(data: dict[str, Any]) -> dict[str, Any]:
+    """Migrate schema v11 -> v12 (new optional fields only; no semantic change)."""
+    out: dict[str, Any] = dict(data)
+    out["schema_version"] = 12
+    return out
+
+
 _MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     1: _migrate_v1_to_v2,
     2: _migrate_v2_to_v3,
@@ -393,6 +400,7 @@ _MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     8: _migrate_v8_to_v9,
     9: _migrate_v9_to_v10,
     10: _migrate_v10_to_v11,
+    11: _migrate_v11_to_v12,
 }
 
 

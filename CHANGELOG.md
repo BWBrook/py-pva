@@ -18,6 +18,8 @@ the dated release section.
   provisional five-scenario Woodhen reference translation.
 - Add an optional localhost-only Woodhen browser workbench for the bounded
   reproduce, one-field fork, run, and matched comparison journey.
+- Add optional `birth_timing`, `mating_system` and `carrying_capacity_classes` population settings, class-specific
+  `lethal_equivalents_survival`, and `purging_coefficient` (config schema v12). Defaults keep existing results.
 
 ### Changed
 
@@ -26,6 +28,11 @@ the dated release section.
 - Share one replicate engine between serial and parallel simulation, isolate
   legacy config migrations, and route CLI/project analytical workflows through
   common library services.
+
+### Fixed
+
+- Correct the Woodhen study so that it follows rPVA. The first revision halved recruitment and applied the summed
+  inbreeding load to each of three classes, which drove captive breeding plus pig control extinct in every replicate.
 
 ## 1.0.0 — 2025-12-18
 

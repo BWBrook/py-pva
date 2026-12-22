@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+import pypva
 from pypva.study import MANIFEST_NAME, StudyBundle, StudyError
 
 
@@ -164,18 +165,20 @@ def test_woodhen_bundle_contract() -> None:
     removals = [a for a in captive["model"]["actions"] if a["kind"] == "harvest"]
     assert len(removals) == 8
     assert {(a["at_time_step"], a["sex"], tuple(a["classes"]), a["quota"]) for a in removals} == {
-        (1, "female", (1,), 1),
-        (1, "male", (1,), 1),
-        (1, "female", (2,), 1),
-        (1, "male", (2,), 1),
         (2, "female", (1,), 1),
         (2, "male", (1,), 1),
         (2, "female", (2,), 1),
         (2, "male", (2,), 1),
+        (3, "female", (1,), 1),
+        (3, "male", (1,), 1),
+        (3, "female", (2,), 1),
+        (3, "male", (2,), 1),
     }
     crosswalk = yaml.safe_load((root / "provenance/assumption_crosswalk.yaml").read_text())
     topics = {item["topic"]: item["status"] for item in crosswalk["items"]}
     for topic in [
+        "recruitment",
+        "lethal_equivalents",
         "environmental_draws",
         "intervention_timing",
         "state_count_interpretation",
@@ -184,7 +187,7 @@ def test_woodhen_bundle_contract() -> None:
     ]:
         assert topic in topics
     assert topics["environmental_draws"] == "approximate"
-    assert topics["intervention_timing"] == "approximate"
+    assert topics["intervention_timing"] == "mapped"
     count_item = next(
         item for item in crosswalk["items"] if item["topic"] == "intervention_count_ambiguity"
     )
@@ -203,3 +206,21 @@ def test_woodhen_bundle_contract() -> None:
         "cat_repro",
     ]:
         assert key in inventory["baseline"]
+
+
+def test_woodhen_scenarios_reproduce_the_historical_ordering() -> None:
+    """Unmanaged birds usually die out; captive breeding plus pig control succeeds."""
+    root = Path(__file__).parents[1] / "studies" / "woodhen"
+    reference = yaml.safe_load((root / "provenance/rpva_reference.yaml").read_text())
+    risk: dict[str, float] = {}
+    for scenario in ("no_mgmt", "pig_control", "captive_pig"):
+        config = next(root.glob(f"configs/*_{scenario}.yaml"))
+        raw = yaml.safe_load(config.read_text())
+        raw["simulation"]["replicates"] = 150
+        result = pypva.run(pypva.config.from_dict(raw))
+        ends = [int(t["female"].iloc[-1]) for t in result.trajectories]
+        risk[scenario] = sum(n == 0 for n in ends) / len(ends)
+        # Five binomial standard errors at 150 replicates is about 0.2 at most.
+        assert abs(risk[scenario] - reference["py_pva"]["study"][scenario][0]) < 0.2
+    assert risk["no_mgmt"] > risk["pig_control"] > risk["captive_pig"]
+    assert risk["captive_pig"] < 0.1

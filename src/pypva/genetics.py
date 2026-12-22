@@ -42,7 +42,8 @@ class GeneticsState:
       updated deterministically by drift.
 
     The state supports simple mixing for introductions / immigration:
-    weighted averages by the number of incoming individuals.
+    weighted averages by the number of incoming individuals. Introductions change `F` and gene
+    diversity but leave `load_fraction` alone; dispersal among patches mixes all three.
     """
 
     ne_n_ratio: float
@@ -52,6 +53,8 @@ class GeneticsState:
 
     n_history: list[int] = field(default_factory=list)
     last_ne: int = 0
+    purging_coefficient: float = 0.0
+    load_fraction: float = 1.0  # share of the initial lethal equivalents not yet purged
 
     @staticmethod
     def from_config(config: GeneticsConfig, *, initial_census: int) -> GeneticsState:
@@ -66,6 +69,7 @@ class GeneticsState:
             ne_window=int(config.ne_window),
             inbreeding_coefficient=f0,
             gene_diversity=gd0,
+            purging_coefficient=float(config.inbreeding_depression.purging_coefficient),
         )
         state._reset_history(int(initial_census))
         if int(initial_census) <= 0:
@@ -115,6 +119,7 @@ class GeneticsState:
             self.inbreeding_coefficient = 1.0
             self.gene_diversity = 0.0
             self.last_ne = 0
+            self.load_fraction = 1.0
             return 0
 
         # Recolonization / recovery after extinction: reset the Ne window to avoid a
@@ -132,7 +137,9 @@ class GeneticsState:
 
         f = float(self.inbreeding_coefficient)
         # Standard inbreeding recursion: F_{t+1} = F_t + (1 - F_t) / (2 Ne)
-        f_next = f + ((1.0 - f) / (2.0 * float(ne)))
+        delta_f = (1.0 - f) / (2.0 * float(ne))
+        f_next = f + delta_f
+        self.load_fraction *= max(0.0, 1.0 - float(self.purging_coefficient) * delta_f)
         self.inbreeding_coefficient = _clip01(f_next)
 
         # Expected heterozygosity recursion: H_{t+1} = H_t * (1 - 1/(2 Ne))
@@ -155,19 +162,19 @@ class GeneticsState:
         if not bool(spec.enabled):
             return surv, fert
 
-        b_s = float(spec.lethal_equivalents_survival)
         f = float(self.inbreeding_coefficient)
-        if b_s <= 0.0 or f <= 0.0:
+        if f <= 0.0:
             return surv, fert
 
-        ws = float(math.exp(-b_s * f))
-        idx_surv = np.asarray([int(i) for i in spec.survival_classes], dtype=int)
-        surv[idx_surv] *= ws
+        raw = spec.lethal_equivalents_survival
+        load = float(self.load_fraction)
+        by_class = np.asarray(spec.lethal_equivalents_by_class(classes=n), dtype=float) * load
+        surv *= np.exp(-by_class * f)
 
         if spec.fertility_classes is not None and float(spec.b_on_fertility) > 0.0:
-            b_f = b_s * float(spec.b_on_fertility)
-            wf = float(math.exp(-b_f * f))
+            # A single value describes the whole population, so it applies to any fertility class.
+            fert_load = by_class if isinstance(raw, list) else np.full(n, float(raw) * load)
             idx_fert = np.asarray([int(i) for i in spec.fertility_classes], dtype=int)
-            fert[idx_fert] *= wf
+            fert[idx_fert] *= np.exp(-fert_load[idx_fert] * float(spec.b_on_fertility) * f)
 
         return surv, fert

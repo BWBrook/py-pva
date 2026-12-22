@@ -1,5 +1,5 @@
 schema_version: 1
-source_commit: 8727caa
+source_commit: c8bf708
 source_files:
   - inst/extdata/woodhen/_woodhen_base.yaml
   - inst/extdata/woodhen/01_no_mgmt.yaml

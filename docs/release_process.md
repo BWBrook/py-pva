@@ -45,8 +45,8 @@ contract in `docs/output_contract.md`.
   - `pva run`, `pva compare`, `pva sweep`, `pva gsa`
   - `pva report`, `pva pdf`, `pva html`
 - **Config lifecycle support (stable)**: `pva init`, `pva validate`, and
-  `pva migrate` support the core workflows.  The v11 schema is canonical;
-  migration support for v1–v11 is provided by a frozen internal adapter and
+  `pva migrate` support the core workflows.  The v12 schema is canonical;
+  migration support for v1–v12 is provided by a frozen internal adapter and
   does not expand the stable API.
 - **Plugin interface (stable)**:
   - plugin interfaces are stable contracts

@@ -30,7 +30,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from .model.vital_rates import VitalRates
 
 
-CURRENT_SCHEMA_VERSION = 11
+CURRENT_SCHEMA_VERSION = 12
 # 1.0 policy: accept and migrate configs as far back as v1.
 # If this changes, bump the policy in docs/config_reference.md and add migration tests.
 MIN_SUPPORTED_SCHEMA_VERSION = 1
@@ -446,6 +446,10 @@ class PopulationConfig:
     reproduction_age: int = 1
     reproduction_stages: list[int] | None = None
     male_birth_prop: float = 0.5
+    # Classes counted against (and trimmed to) K; None means every class.
+    carrying_capacity_classes: list[int] | None = None
+    birth_timing: str = "after_survival"  # after_survival|before_survival
+    mating_system: str = "unrestricted"  # unrestricted|monogamous
 
     def validate(self, *, age_classes: int) -> None:
         _require(
@@ -482,6 +486,34 @@ class PopulationConfig:
         _require(
             0.0 <= self.male_birth_prop <= 1.0,
             "model.population: male_birth_prop must be in [0, 1]",
+        )
+        if self.carrying_capacity_classes is not None:
+            _require(
+                len(self.carrying_capacity_classes) > 0,
+                "model.population: carrying_capacity_classes must be a non-empty list when "
+                "provided",
+            )
+            _require(
+                len(set(self.carrying_capacity_classes)) == len(self.carrying_capacity_classes),
+                "model.population: carrying_capacity_classes must not contain duplicates",
+            )
+            for i in self.carrying_capacity_classes:
+                _require(
+                    0 <= int(i) < age_classes,
+                    "model.population: carrying_capacity_classes contains an out-of-range index",
+                )
+            _require(
+                self.density_dependence.kind == "posthoc_cap",
+                "model.population: carrying_capacity_classes requires "
+                "density_dependence.kind=posthoc_cap",
+            )
+        _require(
+            self.birth_timing in {"after_survival", "before_survival"},
+            "model.population: birth_timing must be after_survival|before_survival",
+        )
+        _require(
+            self.mating_system in {"unrestricted", "monogamous"},
+            "model.population: mating_system must be unrestricted|monogamous",
         )
 
 
@@ -635,18 +667,46 @@ class InbreedingDepressionConfig:
 
     Fertility penalty for selected classes:
     - multiplier = exp(-B_f * F), where B_f = B_s * b_on_fertility
+
+    `lethal_equivalents_survival` is one value applied to every class in `survival_classes`,
+    or a list giving one value per entry of `survival_classes`. With a list, a fertility class
+    uses its own `B_s` (0 when it is not in `survival_classes`).
+
+    `purging_coefficient` (kappa) removes load as inbreeding accumulates: each step the
+    remaining load is multiplied by `max(0, 1 - kappa * (1 - F) / (2 * Ne))`.
     """
 
     enabled: bool = False
-    lethal_equivalents_survival: float = 0.0
+    lethal_equivalents_survival: float | list[float] = 0.0
     b_on_fertility: float = 0.0
     survival_classes: list[int] = dataclasses.field(default_factory=lambda: [0])
     fertility_classes: list[int] | None = None
+    purging_coefficient: float = 0.0
+
+    def lethal_equivalents_by_class(self, *, classes: int) -> list[float]:
+        """Return the configured survival lethal equivalents for every class."""
+        out = [0.0] * int(classes)
+        raw = self.lethal_equivalents_survival
+        values = raw if isinstance(raw, list) else [float(raw)] * len(self.survival_classes)
+        for i, value in zip(self.survival_classes, values, strict=True):
+            out[int(i)] = float(value)
+        return out
 
     def validate(self, *, classes: int) -> None:
+        raw = self.lethal_equivalents_survival
+        if isinstance(raw, list):
+            _require(
+                len(raw) == len(self.survival_classes),
+                "model.genetics.inbreeding_depression: a lethal_equivalents_survival list must "
+                "have one value per entry of survival_classes",
+            )
         _require(
-            float(self.lethal_equivalents_survival) >= 0.0,
+            all(float(v) >= 0.0 for v in (raw if isinstance(raw, list) else [raw])),
             "model.genetics.inbreeding_depression: lethal_equivalents_survival must be >= 0",
+        )
+        _require(
+            float(self.purging_coefficient) >= 0.0,
+            "model.genetics.inbreeding_depression: purging_coefficient must be >= 0",
         )
         _require(
             float(self.b_on_fertility) >= 0.0,
@@ -1985,6 +2045,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             "b_on_fertility",
             "survival_classes",
             "fertility_classes",
+            "purging_coefficient",
         },
         context="model.genetics.inbreeding_depression",
     )
@@ -2006,12 +2067,21 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             context="model.genetics.inbreeding_depression.fertility_classes",
         )
     )
+    le_raw = id_raw.get("lethal_equivalents_survival", 0.0)
     inbreeding_dep = InbreedingDepressionConfig(
         enabled=bool(id_raw.get("enabled", False)),
-        lethal_equivalents_survival=float(id_raw.get("lethal_equivalents_survival", 0.0)),
+        lethal_equivalents_survival=(
+            _as_list_floats(
+                le_raw,
+                context="model.genetics.inbreeding_depression.lethal_equivalents_survival",
+            )
+            if isinstance(le_raw, list)
+            else float(le_raw)
+        ),
         b_on_fertility=float(id_raw.get("b_on_fertility", 0.0)),
         survival_classes=surv_classes,
         fertility_classes=fert_classes,
+        purging_coefficient=float(id_raw.get("purging_coefficient", 0.0)),
     )
 
     genetics = GeneticsConfig(
@@ -2115,6 +2185,9 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                 "reproduction_age",
                 "reproduction_stages",
                 "male_birth_prop",
+                "carrying_capacity_classes",
+                "birth_timing",
+                "mating_system",
             },
             context="model.population",
         )
@@ -2133,6 +2206,16 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             reproduction_age=int(pop_raw.get("reproduction_age", 1)),
             reproduction_stages=pop_raw.get("reproduction_stages"),
             male_birth_prop=float(pop_raw.get("male_birth_prop", 0.5)),
+            carrying_capacity_classes=(
+                None
+                if pop_raw.get("carrying_capacity_classes") is None
+                else _as_list_ints(
+                    pop_raw["carrying_capacity_classes"],
+                    context="model.population.carrying_capacity_classes",
+                )
+            ),
+            birth_timing=str(pop_raw.get("birth_timing", "after_survival")),
+            mating_system=str(pop_raw.get("mating_system", "unrestricted")),
         )
 
     metapop: MetapopulationConfig | None = None
@@ -2174,6 +2257,9 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                     "reproduction_age",
                     "reproduction_stages",
                     "male_birth_prop",
+                    "carrying_capacity_classes",
+                    "birth_timing",
+                    "mating_system",
                 },
                 context=f"model.metapopulation.patches[{i}].population",
             )
@@ -2198,6 +2284,19 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                 reproduction_age=int(pop2_raw.get("reproduction_age", 1)),
                 reproduction_stages=pop2_raw.get("reproduction_stages"),
                 male_birth_prop=float(pop2_raw.get("male_birth_prop", 0.5)),
+                carrying_capacity_classes=(
+                    None
+                    if pop2_raw.get("carrying_capacity_classes") is None
+                    else _as_list_ints(
+                        pop2_raw["carrying_capacity_classes"],
+                        context=(
+                            f"model.metapopulation.patches[{i}].population."
+                            "carrying_capacity_classes"
+                        ),
+                    )
+                ),
+                birth_timing=str(pop2_raw.get("birth_timing", "after_survival")),
+                mating_system=str(pop2_raw.get("mating_system", "unrestricted")),
             )
             habitat_raw = p_raw.get("habitat", {})
             if habitat_raw is None:

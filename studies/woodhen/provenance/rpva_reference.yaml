@@ -1,0 +1,40 @@
+schema_version: 1
+description: >-
+  End-of-horizon female extinction risk and median surviving females for the five Woodhen
+  scenarios in rPVA and in this translation. Regenerate the rPVA rows with
+  scripts/woodhen_rpva_reference.R.
+source_commit: c8bf708
+rpva_seed: 123
+columns: [extinction_risk, median_surviving_females]
+rpva:
+  as_is:  # 1,000 replicates; also asserted by rPVA's own test-09_scenarios.R
+    no_mgmt: [0.666, 16]
+    pig_control: [0.566, 57]
+    captive_pig: [0.082, 119]
+    rodent_eradication: [0.000, 996]
+    future_baseline: [0.000, 1081.5]
+  class_load:  # 3,000 replicates; purging keeps the class-specific lethal equivalents
+    no_mgmt: [0.504, 17]
+    pig_control: [0.325, 111]
+    captive_pig: [0.054, 132.5]
+    rodent_eradication: [0.000, 992]
+    future_baseline: [0.000, 1082]
+  class_load_unrestricted:  # as class_load, with the sex-ratio limit on breeding switched off
+    no_mgmt: [0.225, 19]
+    pig_control: [0.103, 132]
+    captive_pig: [0.002, 152]
+    rodent_eradication: [0.000, 1024.5]
+    future_baseline: [0.000, 1126]
+py_pva:
+  study:  # this bundle; 2,000 replicates (300 for the last two scenarios), seed 8727
+    no_mgmt: [0.598, 12]
+    pig_control: [0.371, 61]
+    captive_pig: [0.005, 144]
+    rodent_eradication: [0.000, 961]
+    future_baseline: [0.000, 1089.5]
+  unrestricted:  # mating_system: unrestricted; compare with class_load_unrestricted
+    no_mgmt: [0.197, 19]
+    pig_control: [0.100, 137]
+    captive_pig: [0.002, 156]
+    rodent_eradication: [0.000, 1005]
+    future_baseline: [0.000, 1118]

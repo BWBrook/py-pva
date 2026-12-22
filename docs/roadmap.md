@@ -7,6 +7,16 @@
 - [x] Provisional five-scenario Woodhen translation with provenance and
   assumption crosswalk; no parity or validation claim.
 
+## Woodhen alignment with rPVA (2026-12-23)
+
+- [x] Match rPVA's recruitment, breeding census, pairing, carrying-capacity scope and class-specific inbreeding load,
+  and record both models' results in the study provenance.
+
+## Guided model builder (next)
+
+- [ ] Plan, then build, a browser workflow for non-specialists: choose a species type, enter vital rates with
+  plain-language help, add threats and actions, and compare options. This now takes priority over further Woodhen work.
+
 ## Local Woodhen workbench (2026-08-09)
 
 - [x] Optional NiceGUI browser slice: verify/open, reproduce, one bounded

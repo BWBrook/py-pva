@@ -307,6 +307,9 @@ def _run_one_replicate(
             reproduction_age=model.population.reproduction_age,
             reproduction_stages=model.population.reproduction_stages,
             male_birth_prop=float(model.population.male_birth_prop),
+            carrying_capacity_classes=model.population.carrying_capacity_classes,
+            birth_timing=model.population.birth_timing,
+            mating_system=model.population.mating_system,
         )
 
         genetics_state = (
@@ -521,6 +524,9 @@ def _run_one_replicate(
                 reproduction_age=p.population.reproduction_age,
                 reproduction_stages=p.population.reproduction_stages,
                 male_birth_prop=float(p.population.male_birth_prop),
+                carrying_capacity_classes=p.population.carrying_capacity_classes,
+                birth_timing=p.population.birth_timing,
+                mating_system=p.population.mating_system,
             )
         )
 
@@ -774,6 +780,7 @@ def _run_one_replicate(
             if genetics_states is not None and contrib is not None:
                 old_f = [float(s.inbreeding_coefficient) for s in genetics_states]
                 old_gd = [float(s.gene_diversity) for s in genetics_states]
+                old_load = [float(s.load_fraction) for s in genetics_states]
                 for dest_idx in range(len(genetics_states)):
                     col = contrib[:, dest_idx]
                     total_in = int(col.sum())
@@ -784,6 +791,9 @@ def _run_one_replicate(
                     ) / float(total_in)
                     gd_mix = float(
                         sum(int(col[i]) * float(old_gd[i]) for i in range(len(old_gd)))
+                    ) / float(total_in)
+                    genetics_states[dest_idx].load_fraction = float(
+                        sum(int(col[i]) * old_load[i] for i in range(len(old_load)))
                     ) / float(total_in)
                     genetics_states[dest_idx].inbreeding_coefficient = min(1.0, max(0.0, f_mix))
                     genetics_states[dest_idx].gene_diversity = min(1.0, max(0.0, gd_mix))

@@ -25,6 +25,7 @@ def _fixture_path(name: str) -> Path:
         "schema_v8.yaml",
         "schema_v9.yaml",
         "schema_v10.yaml",
+        "schema_v11.yaml",
     ],
 )
 def test_supported_schema_versions_migrate_forward(fixture_name: str) -> None:
@@ -44,7 +45,7 @@ def test_supported_schema_versions_migrate_forward(fixture_name: str) -> None:
 
 
 def test_current_schema_migration_is_idempotent(tmp_path: Path) -> None:
-    cfg = pypva.load_config(_fixture_path("schema_v11.yaml"))
+    cfg = pypva.load_config(_fixture_path("schema_v12.yaml"))
     out_path = tmp_path / "migrated.yaml"
     out_path.write_text(cfg.normalized_yaml(), encoding="utf-8")
 

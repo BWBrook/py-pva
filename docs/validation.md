@@ -27,12 +27,14 @@ Within one generation step, the engine applies:
    - density dependence and Allee effects (optional; implemented as per-step multipliers on survival/fertility)
    - environmental stochasticity (optional; `simulation.env_noise`, including correlation when configured)
    - survival/transition (individuals shift forward one class, with a plus-group at the end)
-   - reproduction (births from females in reproductive classes/stages)
+   - reproduction (births from females in reproductive classes/stages; limited by males if `mating_system: monogamous`)
 4. **Catastrophe post-demography mortality** (optional; `mortality_rate` applied after demography)
-5. **Carrying capacity** enforcement (optional, strict `total <= K` at end of the step)
+5. **Carrying capacity** enforcement (optional, strict `total <= K` at end of the step, or `<= K` over
+   `carrying_capacity_classes` when set)
 
 This ordering is important when comparing py-pva outputs to “Leslie matrix” or other projection models. In particular,
-reproduction is applied using the **post-survival** age structure (a post-breeding style census).
+reproduction is applied using the **post-survival** age structure (a post-breeding style census). Set
+`birth_timing: before_survival` to use the structure at the start of the step, as `n(t+1) = L n(t)` does.
 
 For metapopulation runs, additional ordering applies:
 

@@ -1,5 +1,18 @@
 # Decisions
 
+## 2026-12-23 — rPVA is the Woodhen reference; guided model building comes next
+
+**Decision:** Barry confirmed that rPVA holds the correct Woodhen setup and that a guided model builder follows a short
+Woodhen fix, ahead of further fidelity work. Schema v12 adds the optional settings that the fix needs. Their defaults
+reproduce v11 results.
+
+**Where the translation still departs from rPVA:** rPVA's purging update takes `max()` over the class-specific load, so
+from the second year the largest value applies to every class. Py-PVA keeps the configured class values. Py-PVA also
+limits breeding by the males present and draws each birth 50:50, whereas rPVA draws recruits from the current sex ratio.
+
+**Rationale:** These settings are ordinary PVA choices that other studies will need. Copying the `max()` step would
+contradict the configured lethal equivalents.
+
 ## 2026-08-08 — Strict-v1 content-addressed study identity
 
 **Decision:** Keep study identity in a separate `StudyBundle`/`StudyRevision`

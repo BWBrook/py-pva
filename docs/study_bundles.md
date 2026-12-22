@@ -25,7 +25,7 @@ numerically identical scenario outputs are reused.
 
 ## Woodhen reference bundle
 
-`studies/woodhen` transcribes rPVA `main` commit `8727caa` and its five
+`studies/woodhen` transcribes rPVA `main` commit `c8bf708` and its five
 calibrated scenarios. Its status is **provisional**. The
 `provenance/assumption_crosswalk.yaml` file identifies mapped, approximate, and
 unsupported semantics, including mating/monogamy, environmental draw family,

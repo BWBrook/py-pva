@@ -31,6 +31,9 @@ class Population:
     reproduction_age: int = 1
     reproduction_stages: list[int] | None = None
     male_birth_prop: float = 0.5
+    carrying_capacity_classes: list[int] | None = None
+    birth_timing: str = "after_survival"
+    mating_system: str = "unrestricted"
 
     def total_population(self) -> int:
         return int(self.female.sum() + self.male.sum())
@@ -176,10 +179,19 @@ class Population:
         else:
             repro_classes = list(range(int(self.reproduction_age), classes))
 
+        before = self.birth_timing == "before_survival"
+        mothers = self.female if before else new_f
+        fathers = self.male if before else new_m
+        pairing = 1.0
+        if self.mating_system == "monogamous":
+            n_mothers = int(mothers[repro_classes].sum())
+            n_fathers = int(fathers[repro_classes].sum())
+            pairing = min(1.0, n_fathers / n_mothers) if n_mothers > 0 else 0.0
+
         births = 0
         for i in repro_classes:
-            n_females = int(new_f[i])
-            rate = float(f_fertility[i])
+            n_females = int(mothers[i])
+            rate = float(f_fertility[i]) * pairing
             if demo_noise:
                 births += int(rng.poisson(n_females * rate))
             else:
@@ -210,34 +222,10 @@ class Population:
         if catastrophe is not None:
             catastrophe.apply(new_f, new_m, rng=rng, demo_noise=demo_noise)
 
-        # Carrying capacity (strict bound).
-        if enforce_carrying_capacity and self.carrying_capacity is not None:
-            total = int(new_f.sum() + new_m.sum())
-            if total > self.carrying_capacity and total > 0:
-                if demo_noise:
-                    counts = np.concatenate(
-                        [new_f.astype(int, copy=False), new_m.astype(int, copy=False)]
-                    )
-                    probs = counts / float(total)
-                    sampled = rng.multinomial(self.carrying_capacity, probs)
-                    new_f = sampled[:classes].astype(int)
-                    new_m = sampled[classes:].astype(int)
-                else:
-                    ratio = float(self.carrying_capacity) / float(total)
-                    scaled = np.concatenate(
-                        [new_f.astype(float) * ratio, new_m.astype(float) * ratio]
-                    )
-                    floored = np.floor(scaled).astype(int)
-                    remainder = int(self.carrying_capacity - floored.sum())
-                    if remainder > 0:
-                        frac = scaled - floored
-                        for idx in np.argsort(-frac)[:remainder]:
-                            floored[int(idx)] += 1
-                    new_f = floored[:classes].astype(int)
-                    new_m = floored[classes:].astype(int)
-
         self.female = new_f
         self.male = new_m
+        if enforce_carrying_capacity:
+            self.enforce_carrying_capacity(rng=rng, demo_noise=demo_noise)
 
     def enforce_carrying_capacity(
         self,
@@ -245,34 +233,31 @@ class Population:
         rng: np.random.Generator,
         demo_noise: bool = True,
     ) -> None:
-        """Apply the strict `<=K` carrying-capacity bound to the current state in-place."""
+        """Trim the classes that count against K to at most K, in place.
+
+        By default every class counts, so `total <= K`. With `carrying_capacity_classes`, the
+        other classes (for example juveniles without a territory) are exempt.
+        """
         if self.carrying_capacity is None:
             return
 
-        classes = int(self.female.shape[0])
-        total = int(self.female.sum() + self.male.sum())
+        idx = (
+            np.arange(int(self.female.shape[0]))
+            if self.carrying_capacity_classes is None
+            else np.asarray(self.carrying_capacity_classes, dtype=int)
+        )
+        counts = np.concatenate([self.female[idx], self.male[idx]]).astype(int, copy=False)
+        total = int(counts.sum())
         if total <= self.carrying_capacity or total <= 0:
             return
 
         if demo_noise:
-            counts = np.concatenate(
-                [self.female.astype(int, copy=False), self.male.astype(int, copy=False)]
-            )
-            probs = counts / float(total)
-            sampled = rng.multinomial(self.carrying_capacity, probs)
-            self.female = sampled[:classes].astype(int)
-            self.male = sampled[classes:].astype(int)
-            return
-
-        ratio = float(self.carrying_capacity) / float(total)
-        scaled = np.concatenate(
-            [self.female.astype(float) * ratio, self.male.astype(float) * ratio]
-        )
-        floored = np.floor(scaled).astype(int)
-        remainder = int(self.carrying_capacity - floored.sum())
-        if remainder > 0:
-            frac = scaled - floored
-            for idx in np.argsort(-frac)[:remainder]:
-                floored[int(idx)] += 1
-        self.female = floored[:classes].astype(int)
-        self.male = floored[classes:].astype(int)
+            kept = rng.multinomial(self.carrying_capacity, counts / float(total))
+        else:
+            scaled = counts.astype(float) * (float(self.carrying_capacity) / float(total))
+            kept = np.floor(scaled).astype(int)
+            remainder = int(self.carrying_capacity - kept.sum())
+            if remainder > 0:
+                kept[np.argsort(-(scaled - kept))[:remainder]] += 1
+        self.female[idx] = kept[: len(idx)]
+        self.male[idx] = kept[len(idx) :]

@@ -272,6 +272,8 @@ If `model.genetics.inbreeding_depression.enabled: true`, the simulator applies m
 - survival multiplier (selected classes): `exp(-B_s * F)`
 - fertility multiplier (selected classes): `exp(-B_f * F)`, where `B_f = B_s * b_on_fertility`
 
+`B_s` can differ by class, and `purging_coefficient` lets it fall as inbreeding accumulates.
+
 This can cause demographic feedback loops in small populations: as `F` increases, survival/fertility decline, which
 reduces census size and can accelerate drift.
 

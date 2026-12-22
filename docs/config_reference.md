@@ -29,7 +29,7 @@ A config is a YAML mapping with these top-level keys:
 Example:
 
 ```yaml
-schema_version: 11
+schema_version: 12
 
 simulation:
   time_steps: 100
@@ -401,11 +401,15 @@ Applies multiplicative penalties based on current `F`:
 Fields:
 
 - `enabled` (bool, default: false)
-- `lethal_equivalents_survival` (float, default: 0.0): `B_s`, must be `>= 0`
+- `lethal_equivalents_survival` (float | list[float], default: 0.0): `B_s`, must be `>= 0`. One number applies the
+  **full** value to every class in `survival_classes`; it is not shared among them. A list gives one value per entry of
+  `survival_classes`, and each fertility class then uses its own `B_s` (0 if it is not in `survival_classes`)
 - `b_on_fertility` (float, default: 0.0): scales survival LE onto fertility, must be `>= 0`
 - `survival_classes` (list[int], default: `[0]`): origin classes whose survival/transition is penalized
 - `fertility_classes` (list[int] | null, default: null): fertility classes to penalize; if null, fertility is not
   penalized
+- `purging_coefficient` (float, default: 0.0): `kappa`, must be `>= 0`. Each time step the remaining load is multiplied
+  by `max(0, 1 - kappa * (1 - F) / (2 * Ne))`, so load falls as inbreeding accumulates
 
 Example:
 
@@ -558,9 +562,32 @@ Constraints:
 
 Probability that a birth is male (sex ratio at birth).
 
+`female_fertility` counts births of **both** sexes. If your source reports daughters per female, divide it by
+`1 - male_birth_prop` (double it for an even sex ratio).
+
 Constraints:
 
 - must be in `[0.0, 1.0]`
+
+#### `model.population.birth_timing` (str, default: `after_survival`)
+
+Which animals breed in a time step:
+
+- `after_survival`: those that survived the step, in the class they have reached
+- `before_survival`: those present at the start of the step, in their starting class
+
+Newborns enter class 0 at the end of the step under both settings.
+
+#### `model.population.mating_system` (str, default: `unrestricted`)
+
+- `unrestricted`: births depend on females only
+- `monogamous`: births are multiplied by `min(1, males / females)`, counting the breeding classes only
+
+#### `model.population.carrying_capacity_classes` (list[int] | null, default: null)
+
+Classes that count towards `carrying_capacity` and are trimmed when it is exceeded. The default counts every class. Use
+it when only some animals hold territories: `[1, 2, 3]` leaves class 0 (juveniles) uncapped, so the **total** can exceed
+`K`. Requires `density_dependence: posthoc_cap`.
 
 ### `model.metapopulation`
 
