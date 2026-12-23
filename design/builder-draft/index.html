@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Model builder draft</title>
+<meta name="claude:search" content="A clickable draft of a guided population viability model builder. Six steps ask plain questions about a species, with the Lord Howe woodhen filled in, while a dark panel shows simulated futures and the risk. Ends in a comparison of management options and a report. Also called a PVA wizard or prototype.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#071f27);--ink:light-dark(#0a2f3a,#e8f3f5);--soft:light-dark(#4b666e,#a5bfc6);--rule:light-dark(#cfdde1,#1f4753);--pick:light-dark(#e3f3f5,#103a46);--edge:light-dark(#6d8a93,#5f838e);
+--sea:#0a2f3a;--on:#f2fafb;--dim:#a9c6cd;--grid:#1d4854;--live:#2ba6b8;--gone:#e76624}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--live);outline-offset:2px}
+.sea{background:var(--sea);color:var(--on)}
+.draft{background:var(--gone);color:#1c0d04;padding:8px 20px;font-size:14px;text-align:center}
+nav{display:flex;overflow-x:auto;padding:10px max(20px,calc(50vw - 620px));gap:4px;border-bottom:1px solid var(--grid)}
+nav button{flex:none;min-height:44px;padding:0 14px;border:0;border-radius:6px;background:none;color:var(--dim);cursor:pointer}
+nav button[aria-current]{background:var(--on);color:var(--sea);font-weight:600}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,460px);max-width:1280px;margin:auto}
+main.wide{display:block;max-width:none}
+#form{padding:32px 40px 40px 20px}
+aside{padding:28px 24px 32px;position:sticky;top:0;align-self:start;min-height:100vh}
+aside h2{font-size:16px;font-weight:500;color:var(--dim);margin:0}
+h1{font-size:clamp(28px,3.4vw,38px);line-height:1.1;font-weight:600;margin:0 0 8px;text-wrap:balance}
+h1:focus{outline:0}
+.lead{color:var(--soft);margin:0 0 28px;max-width:62ch}
+.q{border:0;padding:0;margin:0 0 30px}
+.q>legend,.q>label.t{display:block;padding:0;font-weight:600;font-size:18px;margin-bottom:3px}
+.h{color:var(--soft);margin:0 0 10px;max-width:62ch}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row input[type=radio]{position:absolute;opacity:0}
+.row input+label{display:grid;place-items:center;min-height:44px;padding:0 16px;border:1px solid var(--edge);border-radius:6px;cursor:pointer}
+.row input:checked+label{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+.row input:focus-visible+label{outline:3px solid var(--live);outline-offset:2px}
+input[type=number],input[type=text],select,textarea{min-height:44px;border:1px solid var(--edge);border-radius:6px;background:var(--bg);padding:8px 12px}
+input[type=number]{width:110px}input[type=text]{width:min(100%,380px)}
+input[type=range]{width:100%;min-height:44px;accent-color:var(--live);margin:0}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--live);margin:0;flex:none}
+.src{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--soft);margin-top:10px;flex-wrap:wrap}
+.src select{min-height:44px;font-size:16px;padding:4px 8px;color:var(--ink)}
+.types{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.types input{position:absolute;opacity:0}
+.types label{display:block;border:1px solid var(--edge);border-radius:8px;padding:14px 16px;cursor:pointer}
+.types b,.card b{display:block;font-weight:600}
+.types span{color:var(--soft);font-size:15px}
+.types input:checked+label{background:var(--pick);border:2px solid var(--live);padding:13px 15px}
+.types input:focus-visible+label{outline:3px solid var(--live);outline-offset:2px}
+.rate{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:0 24px;align-items:center;padding:12px 0;border-top:1px solid var(--rule)}
+.rate output{font-weight:600}
+.birds{position:relative;height:22px;width:210px}
+.birds i{position:absolute;inset:0 auto 0 0;background:var(--live);-webkit-mask:var(--bird) 0 0/21px 22px repeat-x;mask:var(--bird) 0 0/21px 22px repeat-x}
+.birds i:first-child{background:var(--rule);width:210px}
+.rate input{grid-column:1/-1}
+.card{border:1px solid var(--rule);border-radius:8px;padding:16px 18px;margin-bottom:10px;display:grid;grid-template-columns:22px minmax(0,1fr);gap:4px 14px}
+.card>div{grid-column:2}.card label{cursor:pointer}.card p{margin:2px 0 0;color:var(--soft)}
+.card.off{opacity:.75}
+.card .row{margin-top:10px}
+h2.s{font-size:22px;font-weight:600;margin:34px 0 4px}
+details{border-top:1px solid var(--rule)}details:last-of-type{border-bottom:1px solid var(--rule)}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:500}
+summary::before{content:'+';width:20px;color:var(--soft)}details[open]>summary::before{content:'\2212'}
+details>*:not(summary){margin:0 0 14px 20px}
+.move{display:flex;justify-content:space-between;gap:12px;margin-top:32px}
+.b{min-height:46px;padding:0 24px;border:1px solid var(--edge);border-radius:6px;background:none;cursor:pointer;font-weight:600}
+.b.go{background:var(--gone);border-color:var(--gone);color:#1c0d04}
+.risk{font-size:60px;font-weight:600;line-height:1.05;font-variant-numeric:tabular-nums;margin-top:6px}
+.says{font-size:18px;margin:2px 0 14px}
+canvas{display:block;width:100%;height:230px}
+.key{display:flex;flex-wrap:wrap;gap:2px 16px;font-size:14px;color:var(--dim);margin:8px 0 18px}
+.key i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.grow{border-top:1px solid var(--grid);padding-top:16px}.grow b{font-size:26px;font-weight:600;display:block;line-height:1.2}
+.grow p{margin:4px 0 0;color:var(--dim)}
+.stale{background:var(--on);color:var(--sea);border-radius:8px;padding:12px 16px;margin:12px 0;font-size:15px}
+.stale button{min-height:44px;border:0;background:none;padding:0;text-decoration:underline;cursor:pointer;color:inherit;font-weight:600}
+.old{opacity:.35}
+.band{padding:36px max(20px,calc(50vw - 620px))}
+.band .lead{color:var(--dim)}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:28px 32px}
+.opts h2{font-size:18px;font-weight:600;margin:0}
+.bar{height:12px;background:var(--grid);border-radius:3px;margin:8px 0 4px}.bar i{display:block;height:100%;background:var(--gone);border-radius:3px;min-width:2px}
+.opts p{margin:0 0 12px;color:var(--dim)}
+.sw{display:grid;grid-template-columns:minmax(0,290px) minmax(0,1fr);gap:4px 24px;align-items:center;padding:12px 0;border-top:1px solid var(--rule)}
+.sw small{color:var(--soft);font-size:14px;display:block}
+.tr{position:relative;height:34px}
+.tr i{position:absolute;top:10px;height:14px;background:var(--live);border-radius:3px}
+.tr u{position:absolute;top:0;bottom:0;width:2px;background:var(--ink)}
+.tr span{position:absolute;top:6px;font-size:14px;font-variant-numeric:tabular-nums}
+.rep{border:1px solid var(--rule);border-radius:8px;padding:24px;max-width:860px}
+.rep h2{margin:0 0 8px;font-size:22px}.rep h3{font-size:16px;margin:20px 0 4px}.rep p{max-width:68ch;margin:0 0 8px}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px 12px 8px 0;border-bottom:1px solid var(--rule);vertical-align:top}th{font-weight:500;color:var(--soft);font-size:14px}
+.note{max-width:1240px;margin:0 auto;padding:24px 20px 48px}
+.note label{font-weight:600;display:block}.note textarea{width:100%;min-height:90px;margin:6px 0 10px;resize:vertical}
+.mini{display:none}
+@media(max-width:940px){.mini{display:block;position:sticky;bottom:0;margin:0 -20px 16px;padding:12px 20px;font-weight:600}main{grid-template-columns:minmax(0,1fr)}#form{padding:26px 20px}aside{position:static;min-height:0;order:2;padding:24px 20px}}
+@media(max-width:520px){.rate{grid-template-columns:minmax(0,1fr)}.birds{margin-top:6px}.sw{grid-template-columns:minmax(0,1fr)}.rep{padding:18px}table{font-size:14px}.b{padding:0 18px}}
+</style>
+</head>
+<body>
+<div class="draft">Clickable draft. The woodhen results are real model runs, stored in the page.</div>
+<div class="sea"><nav id="nav" aria-label="Steps"></nav></div>
+<main id="main"><p style="padding:40px 20px">Loading the draft.</p></main>
+<div class="note"><label for="note" id="notel"></label><div class="h">Kept in this browser as you type. When you are done, copy the notes from all six steps in one go.</div><textarea id="note"></textarea><div class="row"><button class="b" id="copy">Copy all notes</button><span id="copied" role="status"></span></div></div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const KEY='pva-builder-draft-1';
+const STEPS=['Question','Species','Population','Survival and breeding','Threats and options','Compare'];
+const HASH=['question','species','population','survival','threats','compare'];
+const SRC=['Measured','Published','Expert judgement','Default'];
+const BASE={years:40,fail:0,name:'Lord Howe woodhen',type:'island',place:'Lord Howe Island',n:36,room:20,pairs:1,
+ young:3.5,second:6.5,prime:7.8,old:5.8,b1:2,b2:4.1,b3:2,vary:1,inbreeding:true,cyclones:true,every:25,pigs:true,captive:true};
+const TOLD={n:'Expert judgement',room:'Expert judgement',pairs:'Expert judgement',survival:'Expert judgement',breeding:'Expert judgement',vary:'Default',cyclones:'Expert judgement',inbreeding:'Default'};
+let S={...BASE,step:0,src:{...TOLD},notes:['','','','','','']},D;
+// Settings whose effect needs a fresh run. The other choices have stored results.
+const RERUN={n:'the number of birds',room:'the room for adults',pairs:'how they pair',young:'first-year survival',second:'second-year survival',prime:'survival in years 3 to 5',old:'survival of older birds',b1:'breeding in the second year',b2:'breeding in years 3 to 5',b3:'breeding by older birds',vary:'how much years differ',every:'how often cyclones come'};
+const TYPES=[['seabird','Long-lived seabird','Breeds late, one chick at a time, lives for decades'],['island','Flightless island bird','Breeds young and often, but few chicks survive'],['mammal','Small mammal','Short life, large litters, numbers swing widely'],['herbivore','Large herbivore','One young a year, adults rarely die'],['fish','Long-lived fish or shark','Matures slowly, adults sensitive to fishing']];
+const OPT={none:['Do nothing','Room stays at 20 adult birds.'],pigs:['Control pigs','Clearing feral pigs from the lowlands makes room for 140 adult birds.'],captive:['Control pigs and release captive‑bred birds','Pig control, plus 26 yearlings released each year in years 3 to 5. Up to 4 birds are caught in each of years 2 and 3 to start the captive flock.']};
+const pct=p=>p===0?'0%':p<.01?'<1%':p>.99&&p<1?'>99%':Math.round(p*100)+'%';
+const fmt=n=>Math.round(n).toLocaleString('en');
+const run=o=>D.runs[o+'-'+(+S.inbreeding)+(+S.cyclones)];
+const risk=o=>run(o).risk[S.fail][S.years];
+const happens=()=>S.fail?`falls to ${S.fail} birds or fewer`:'dies out';
+const event=()=>S.fail?`falling to ${S.fail} birds or fewer`:'dying out';
+const stale=()=>Object.keys(RERUN).filter(k=>+S[k]!==+BASE[k]);
+const shown=()=>['none',...(S.pigs?['pigs']:[]),...(S.captive?['captive']:[])];
+const low=()=>S.name.trim()||'population';
+const the=()=>S.name.trim()?'the '+S.name.trim():'the population';
+const Cap=s=>s[0].toUpperCase()+s.slice(1);
+
+// Draft stand-in for pypva.expected_growth_rate; the working builder will ask the engine.
+function growth(){
+ const s0=[.35,.65,.85,.75,.75,.65,.5],b0=[0,2,4,4.4,4,3,1];
+ const sg=['young','second','prime','prime','prime','old','old'],bg=[,'b1','b2','b2','b2','b3','b3'];
+ const g=D.growth,on=S.inbreeding;
+ const s=s0.map((v,i)=>Math.min(1,v*S[sg[i]]/BASE[sg[i]])*(on?g.survival[i]:1));
+ const b=b0.map((v,i)=>i?v*S[bg[i]]/BASE[bg[i]]/2*(on?g.fertility[i]:1):0);
+ let v=Array(7).fill(1),l=1;
+ // This iterates A + I, which cannot cycle, so its growth factor is lambda + 1.
+ for(let k=0;k<600;k++){const w=v.map((x,i)=>x+(i?s[i-1]*v[i-1]:0));w[0]+=b.reduce((t,x,i)=>t+x*v[i],0);w[6]+=s[6]*v[6];const t=w.reduce((a,x)=>a+x);l=t/v.reduce((a,x)=>a+x);v=w.map(x=>x/t)}
+ return l-2}
+
+function draw(c,o){
+ const W=c.clientWidth,H=c.clientHeight,r=devicePixelRatio||1,g=c.getContext('2d'),R=run(o),Y=S.years;if(!W)return;
+ c.width=W*r;c.height=H*r;g.scale(r,r);
+ const lines=R.lines.map(l=>l.slice(0,Y+1)),most=o==='none'?80:450,x=y=>38+(W-46)*y/Y,y=n=>H-24-(H-34)*Math.min(n,most)/most;
+ g.font='13px Figtree,system-ui,sans-serif';g.fillStyle='#a9c6cd';g.strokeStyle='#1d4854';g.textAlign='right';g.textBaseline='middle';
+ for(const n of o==='none'?[0,40,80]:[0,150,300,450]){g.beginPath();g.moveTo(38,y(n));g.lineTo(W-8,y(n));g.stroke();g.fillText(n,32,y(n))}
+ g.textBaseline='top';g.textAlign='left';g.fillText('Year 0',38,H-18);g.textAlign='right';g.fillText(Y,W-8,H-18);
+ const path=(l,col,a,w)=>{g.beginPath();l.forEach((n,i)=>i?g.lineTo(x(i),y(n)):g.moveTo(x(0),y(n)));g.strokeStyle=col;g.globalAlpha=a;g.lineWidth=w;g.stroke();g.globalAlpha=1};
+ for(const l of lines)path(l,l.some(n=>n<=S.fail)?'#e76624':'#2ba6b8',.55,1);
+ const m=R.median.slice(0,Y+1);path(m,'#0a2f3a',.9,6);path(m,'#f2fafb',1,2.5);
+ if(S.fail){g.setLineDash([5,5]);path(Array(Y+1).fill(S.fail),'#f2fafb',.8,1.2);g.setLineDash([])}
+}
+const key=()=>`<div class="key"><span><i style="background:var(--live)"></i>${S.fail?'Stays above '+S.fail:'Survives'}</span><span><i style="background:var(--gone)"></i>${S.fail?'Falls to '+S.fail+' or fewer':'Dies out'}</span><span><i style="background:var(--on)"></i>Middle future</span></div>`;
+const staleBox=()=>{const k=stale();return k.length?`<div class="stale">You changed ${k.length>2?k.length+' settings':k.map(x=>RERUN[x]).join(' and ')}. The working builder would redraw these futures now. This draft can only show the original woodhen run. <button data-reset>Put them back</button></div>`:''};
+const pace=()=>{const l=growth(),g=Math.round(Math.abs(l)*100);return g===0?'Holds steady':(l>0?'Grows':'Shrinks')+' '+g+'% a year'};
+function side(){
+ const l=growth(),n=stale().length;
+ return `<h2>If nothing changes</h2>${staleBox()}<div class="${n?'old':''}"><div class="risk">${pct(risk('none'))}</div><div class="says">chance ${esc(the())} ${happens()} within ${S.years} years</div><canvas data-o="none" role="img" aria-label="40 simulated futures with no management"></canvas>${key()}</div>
+ <div class="grow"><b>${pace()}</b><p>in an average year, with room to spare and no cyclones. ${l>0.005?'Bad years, crowding and bad luck can still end a population that grows on average.':l<-.005?'A population that shrinks on average will die out unless something changes.':'With no growth to spare, one bad run of years is hard to recover from.'}</p></div>`}
+
+const radios=(k,list)=>`<div class="row">${list.map(([v,t])=>`<span><input type="radio" name="${k}" id="${k}-${v}" data-k="${k}" value="${v}" ${String(S[k])===String(v)?'checked':''}><label for="${k}-${v}">${t}</label></span>`).join('')}</div>`;
+const src=k=>`<div class="src"><label for="src-${k}">Where is this from?</label><select id="src-${k}" data-src="${k}">${SRC.map(x=>`<option ${S.src[k]===x?'selected':''}>${x}</option>`).join('')}</select></div>`;
+const why=(q,a)=>`<details><summary>${q}</summary><p>${a}</p></details>`;
+const surv=(k,t)=>`<div class="rate"><label for="${k}">${t}: <output id="o-${k}">${(+S[k]).toFixed(1)} of 10 survive the year</output></label><div class="birds" aria-hidden="true"><i></i><i id="p-${k}" style="width:${S[k]*21}px"></i></div><input type="range" id="${k}" data-k="${k}" min="0" max="10" step="0.1" value="${S[k]}"></div>`;
+const breed=(k,t)=>`<div class="rate"><label for="${k}">${t}: <output id="o-${k}">${(+S[k]).toFixed(1)} young a year</output></label><input type="range" id="${k}" data-k="${k}" min="0" max="8" step="0.1" value="${S[k]}"></div>`;
+const check=(k,t,p,more='')=>`<div class="card ${S[k]?'':'off'}"><input type="checkbox" id="${k}" data-k="${k}" ${S[k]?'checked':''}><label for="${k}"><b>${t}</b></label><div><p>${p}</p>${S[k]?more:''}</div></div>`;
+
+const PAGE=[
+()=>`<h1 tabindex="-1">What do you need to decide?</h1><p class="lead">The model plays out many possible futures and counts how often things go wrong. First, say what going wrong means and how far ahead you are looking.</p>
+<fieldset class="q"><legend>How far ahead?</legend><p class="h">Match the life of the plan or funding you are deciding on. Risk builds up over time, so a longer view shows a higher risk.</p>${radios('years',[[10,'10 years'],[20,'20 years'],[40,'40 years']])}</fieldset>
+<fieldset class="q"><legend>What counts as failure?</legend><p class="h">Extinction is the clearest line. A small number of survivors can be a better warning, because by then it may be too late to act.</p>${radios('fail',[[0,'It dies out'],[10,'10 or fewer left'],[20,'20 or fewer left']])}</fieldset>
+${why('Is this a prediction?','No. It is a way to compare choices under the same assumptions. The gap between two options is more trustworthy than either number alone.')}`,
+()=>`<h1 tabindex="-1">What kind of animal is it?</h1><p class="lead">Pick the closest match. It fills in typical survival and breeding, which you can correct in the next steps.</p>
+<div class="q"><label class="t" for="name">Name</label><input type="text" id="name" data-k="name" value="${esc(S.name)}"></div>
+<fieldset class="q"><legend>Closest type</legend><div class="types" style="margin-top:8px">${TYPES.map(([v,t,p])=>`<div><input type="radio" name="type" id="t-${v}" data-k="type" value="${v}" ${S.type===v?'checked':''}><label for="t-${v}"><b>${t}</b><span>${p}</span></label></div>`).join('')}</div>
+${S.type!=='island'?'<p class="h" style="margin-top:12px">Draft note: the rates for this type are still to be agreed, so the next steps keep the flightless island bird.</p>':''}</fieldset>
+${why('What if nothing fits?','Choose the one with the most similar lifespan and number of young. Those two matter far more than whether it is a bird or a mammal.')}`,
+()=>`<h1 tabindex="-1">How many are there, and how many could there be?</h1><p class="lead">Small populations are at the mercy of luck. Room to grow is what gets them out of danger.</p>
+<div class="q"><label class="t" for="n">How many are alive now?</label><p class="h">Count both sexes and all ages. The model assumes equal numbers of females and males unless you say otherwise.</p><input type="number" id="n" data-k="n" min="0" max="100000" value="${S.n}">${src('n')}</div>
+<div class="q"><label class="t" for="room">How many adults can the place hold?</label><p class="h">Birds a year or older, if every suitable territory were taken. Chicks are not counted. When there are more adults than this, the extra ones are lost.</p><input type="number" id="room" data-k="room" min="0" max="100000" value="${S.room}">${src('room')}</div>
+<fieldset class="q"><legend>Do they breed in pairs?</legend><p class="h">If so, a shortage of males holds back breeding as much as a shortage of females.</p>${radios('pairs',[[1,'Yes, in pairs'],[0,'No, one male can father many']])}${src('pairs')}</fieldset>
+<details><summary>Set the numbers at each age</summary><div><p class="h">Otherwise the builder spreads them in a typical way. For the woodhen, half are in their first year.</p><table><tr><th>Age</th><th>Females</th><th>Males</th></tr>${[9,3,2,1,1,1,1].map((v,i)=>`<tr><td>${['First year','Second year','Third year','Fourth year','Fifth year','Sixth year','Older'][i]}</td><td>${v}</td><td>${v}</td></tr>`).join('')}</table></div></details>`,
+()=>`<h1 tabindex="-1">How well do they survive and breed?</h1><p class="lead">Think of an ordinary year. Move a slider and watch the growth figure respond.</p>
+<fieldset class="q"><legend>Of 10 alive at the start of the year, how many are alive at the end?</legend><p class="h">For the first year, start from chicks that have left the nest.</p>${surv('young','First year')}${surv('second','Second year')}${surv('prime','Years 3 to 5')}${surv('old','Older')}${src('survival')}</fieldset>
+<fieldset class="q"><legend>How many young does a pair raise in a year?</legend><p class="h">Count only young that leave the nest, over all broods in the year.</p>${breed('b1','Second year')}${breed('b2','Years 3 to 5')}${breed('b3','Older')}${src('breeding')}</fieldset>
+<fieldset class="q"><legend>How much do years differ?</legend><p class="h">Food and weather make some years good and others poor. If you are unsure, leave it at “a fair bit”.</p>${radios('vary',[[0,'Hardly at all'],[1,'A fair bit'],[2,'A great deal']])}${src('vary')}</fieldset>
+<div class="mini sea" id="mini">${pace()} on average</div>
+${why('Which of these should I spend time on?','Usually adult survival. The last step shows which settings change the answer most for your species, so start with rough values and return to the ones that matter.')}`,
+()=>`<h1 tabindex="-1">What could go wrong, and what could you do?</h1><p class="lead">Threats apply to every option. Options are the choices you want to compare.</p>
+<h2 class="s" style="margin-top:0">Threats</h2><p class="h">Switch one off to see how much of the risk it causes.</p>
+${check('cyclones','Cyclone','In a cyclone year, survival halves and breeding drops by a quarter.',`<div class="src" style="margin-top:12px">How often, on average?</div>${radios('every',[[10,'Every 10 years'],[25,'Every 25 years'],[50,'Every 50 years']])}${src('cyclones')}`)}
+${check('inbreeding','Inbreeding','When few animals are left, relatives breed and fewer of their young survive.',src('inbreeding'))}
+<details><summary>Add another threat</summary><div><p>Disease outbreak: how often, and how many die?<br>Hunting or accidental capture: how many a year, and what ages?<br>Habitat loss: how much room goes, and over how many years?</p><p class="h">Draft note: these cards are not built yet.</p></div></details>
+<h2 class="s">Options to compare</h2><p class="h">Doing nothing is always included. Compare up to four.</p>
+<div class="card"><span></span><b>Do nothing</b><div><p>${OPT.none[1]}</p></div></div>
+${check('pigs',OPT.pigs[0],OPT.pigs[1])}${check('captive',OPT.captive[0],OPT.captive[1])}
+<details><summary>Add another option</summary><div><p>Release animals: how many, what age, and in which years?<br>Remove animals: how many, and when to stop?<br>Improve or restore habitat: how much more room, and from when?<br>Raise survival or breeding: whose, and by how much?<br>Act only if needed: do any of these when numbers fall below a level you set.</p><p class="h">Draft note: these cards are not built yet.</p></div></details>`,
+compare];
+
+function compare(){
+ const o=shown(),best=o.reduce((a,b)=>risk(b)<risk(a)?b:a),n=stale().length,sw=D.swing;
+ const rows=[['adult','Adult survival','10% lower or higher'],['young','First-year survival','10% lower or higher'],['breeding','Young raised','10% fewer or more'],['inbreeding','Harm from inbreeding','half or one and a half times'],['cyclones','How often cyclones come','half or twice as often'],['variation','How much years differ','25% less or more'],['room','Room for adults','25% less or more']].map(r=>[...r,Math.min(...sw[r[0]]),Math.max(...sw[r[0]])]).sort((a,b)=>(b[4]-b[3])-(a[4]-a[3]));
+ const defs=Object.keys(S.src).filter(k=>S.src[k]==='Default'),lab={n:'Number alive now',room:'Room for adults',pairs:'Breeding in pairs',survival:'Survival at each age',breeding:'Young raised at each age',vary:'How much years differ',cyclones:'Cyclones',inbreeding:'Inbreeding'};
+ const val={n:S.n+' birds',room:S.room+' adults, with no action',pairs:+S.pairs?'Yes':'No',survival:[S.young,S.second,S.prime,S.old].map(x=>(+x).toFixed(1)).join(', ')+' of 10',breeding:[S.b1,S.b2,S.b3].map(x=>(+x).toFixed(1)).join(', ')+' a pair',vary:['Hardly at all','A fair bit','A great deal'][S.vary],cyclones:S.cyclones?`Every ${S.every} years`:'Left out',inbreeding:S.inbreeding?'Included':'Left out'};
+ const head=o.length<2?`${Cap(the())} has a ${pct(risk('none'))} chance of ${event()} within ${S.years} years`:best==='none'?'None of these options lowers the risk':`${OPT[best][0]} cuts the risk from ${pct(risk('none'))} to ${pct(risk(best)).replace('<','under ')}`;
+ const max=Math.max(...rows.map(r=>r[4]))*1.12,at=p=>p/max*100;
+ return `<div class="sea band"><h1 tabindex="-1">${esc(head)}</h1><p class="lead">The chance of ${esc(the())} ${event()} within ${S.years} years, from 1,000 simulated futures for each option. The plots show 40 of them.${o.length<2?' Tick another option in the previous step to compare.':''}</p>${staleBox()}
+ <div class="opts ${n?'old':''}">${o.map(k=>`<div><h2>${OPT[k][0]}</h2><div class="risk">${pct(risk(k))}</div><div class="bar"><i style="width:${risk(k)*100}%"></i></div><p>Middle future: ${fmt(run(k).median[S.years])} birds in year ${S.years}</p><canvas data-o="${k}" role="img" aria-label="40 simulated futures: ${OPT[k][0]}"></canvas></div>`).join('')}</div>${key()}
+ ${o.length>1?'<p class="lead" style="margin:0">The plots with pig control use a taller scale, because numbers rise far higher.</p>':''}</div>
+ <div class="band"><h2 class="s" style="margin-top:0">What the answer depends on most</h2><p class="h">Each bar shows how far the risk of dying out within 40 years moves when one setting changes and the rest stay put. The line marks ${pct(sw.base)}, the risk with pig control and both threats included. Long bars are where better information would help most.</p>
+ ${rows.map(([k,t,d,a,b])=>`<div class="sw"><div>${t}<small>${d}</small></div><div class="tr" role="img" aria-label="${pct(a)} to ${pct(b)}"><i style="left:${at(a)}%;width:max(3px,${at(b)-at(a)}%)"></i><u style="left:${at(sw.base)}%"></u>${b-a<.005?`<span style="left:calc(${at(b)}% + 10px)">No change</span>`:`<span style="right:calc(${100-at(a)}% + 8px)">${pct(a)}</span><span style="left:calc(${at(b)}% + 8px)">${pct(b)}</span>`}</div></div>`).join('')}
+ <h2 class="s">Your report</h2><p class="h">The working builder will save this as a file to print or send, together with the model so that you or a specialist can rerun it.</p>
+ <div class="rep"><h2>${esc(Cap(low()))}: comparing ${o.length===1?'one option':o.length+' options'} over ${S.years} years</h2><p>${o.map(k=>`${OPT[k][0]}: ${pct(risk(k))} chance of ${event()}.`).join(' ')}</p>
+ ${n?'<p><b>These risks come from the original woodhen settings, not from the changes listed below.</b></p>':''}
+ <h3>How sure is this?</h3><p>Running the model again would usually move these risks by less than 3 percentage points. The larger doubt is whether the settings are right.${rows[0][0]==='adult'?' Adult survival matters most: with pig control, 10% either way moves the 40-year risk of extinction from '+pct(rows[0][3])+' to '+pct(rows[0][4])+'.':''}</p>
+ <h3>Defaults still in use</h3><p>${defs.length?defs.map(k=>lab[k]).join('; ')+'. Nobody has checked these for this species.':'None. Every setting has a stated source.'}</p>
+ <h3>Settings and where they came from</h3><table><tr><th>Setting</th><th>Value</th><th>Source</th></tr>${Object.keys(lab).map(k=>`<tr><td>${lab[k]}</td><td>${val[k]}</td><td>${S.src[k]}</td></tr>`).join('')}</table><p class="h" style="margin-top:12px">Draft note: the sources shown at the start are placeholders.</p></div>
+ <div class="move"><button class="b" data-go="4">Back</button><button class="b" data-go="0">Start again from the question</button></div></div>`}
+
+const paint=()=>document.querySelectorAll('canvas').forEach(c=>draw(c,c.dataset.o));
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
+function show(focus){
+ const i=S.step;$('nav').innerHTML=STEPS.map((t,j)=>`<button data-go="${j}" ${i===j?'aria-current="step"':''}>${j+1}. ${t}</button>`).join('');
+ const m=$('main');m.className=i===5?'wide':'';
+ m.innerHTML=i===5?PAGE[5]():`<div id="form">${PAGE[i]()}<div class="move">${i?`<button class="b" data-go="${i-1}">Back</button>`:'<span></span>'}<button class="b go" data-go="${i+1}">${i===4?'Compare the options':'Next: '+STEPS[i+1].toLowerCase()}</button></div></div><aside class="sea" id="side">${side()}</aside>`;
+ $('notel').textContent=`Your notes on step ${i+1}, ${STEPS[i].toLowerCase()}`;$('note').value=S.notes[i];$('copied').textContent='';
+ paint();save();
+ $('nav').scrollLeft=$('nav').children[i].offsetLeft-20;
+ if(focus){scrollTo(0,0);m.querySelector('h1').focus({preventScroll:true})}}
+const again=id=>{const y=scrollY;show();scrollTo(0,y);id&&$(id)?.focus({preventScroll:true})};
+const go=i=>{S.step=i;history.replaceState(null,'','#'+HASH[i]);show(true)};
+document.addEventListener('click',e=>{
+ const g=e.target.closest('[data-go]');if(g)return go(+g.dataset.go);
+ if(e.target.closest('[data-reset]')){for(const k in RERUN)S[k]=BASE[k];again()}});
+document.addEventListener('input',e=>{const t=e.target,k=t.dataset.k;
+ if(t.id==='note'){S.notes[S.step]=t.value;return save()}
+ if(t.dataset.src){S.src[t.dataset.src]=t.value;return save()}
+ if(!k)return;
+ S[k]=t.type==='checkbox'?t.checked:k==='name'||k==='type'?t.value:+t.value;
+ if(t.type==='range'){$('o-'+k).textContent=S[k].toFixed(1)+(k[0]==='b'?' young a year':' of 10 survive the year');const p=$('p-'+k);if(p)p.style.width=S[k]*21+'px'}
+ if(t.type==='checkbox'||k==='type')return again(t.id);
+ $('side').innerHTML=side();if($('mini'))$('mini').textContent=pace()+' on average';paint();save()});
+$('copy').onclick=async()=>{const s=S.notes.map((n,i)=>n.trim()?`${i+1}. ${STEPS[i]}\n${n.trim()}`:'').filter(Boolean).join('\n\n');
+ if(!s)return $('copied').textContent='No notes yet.';
+ try{await navigator.clipboard.writeText(s);$('copied').textContent='Copied.'}catch{$('copied').textContent='Copying was blocked. Select the text in each step instead.'}};
+addEventListener('hashchange',()=>{const i=HASH.indexOf(location.hash.slice(1));if(D&&i>=0&&i!==S.step){S.step=i;show(true)}});
+const size=new ResizeObserver(()=>D&&paint());size.observe($('main'));
+const bird=`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 21 22'><path d='M1 6 5.500 4.600C6.500 3 9 3 9.600 5.200 10 7 10.500 8 12.500 8.500 15.500 9 18 8 20 5.500 20 10 18 14.500 13.500 15.500L13.500 19H15V20.500H11.500V15.700H10.500L10 19H11.500V20.500H8V19L8.700 15C6.500 13.500 6 11 6.200 7.600Z'/></svg>`;
+document.documentElement.style.setProperty('--bird',`url("data:image/svg+xml,${encodeURIComponent(bird)}")`);
+async function start(kept){
+ try{D=await(await fetch('data.json')).json()}catch{$('main').innerHTML='<p style="padding:40px 20px">The stored results did not load. Reload the page to try again.</p>';return}
+ let old=kept?.src?kept:null;if(!old)try{old=JSON.parse(localStorage.getItem(KEY))}catch{}
+ if(old)S={...S,...old,src:{...TOLD,...old.src}};
+ const i=HASH.indexOf(location.hash.slice(1));if(i>=0)S.step=i;
+ show()}
+window.claude?.hot?.snapshot(()=>S);
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data);
+document.fonts?.ready.then(()=>D&&paint());
+}
+</script>
+</body>
+</html>

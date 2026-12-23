@@ -18,6 +18,8 @@
   (`web/`, `scripts/build_web.py`).
 - [x] Check the trial's speed on a laptop: 7.9 s for 1,000 pig-control futures in Safari on a MacBook Neo.
 - [x] Engine changes: carry on below the threshold, trim without adding animals, average growth rate, plain messages.
+- [ ] Review the clickable draft of the six steps (`design/builder-draft/`; its stored results come from
+  `scripts/build_draft_data.py`). The draft estimates growth in the page; the working builder must ask the engine.
 - [ ] Plan, then build, a browser workflow for non-specialists: choose a species type, enter vital rates with
   plain-language help, add threats and actions, and compare options. This now takes priority over further Woodhen work.
 
