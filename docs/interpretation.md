@@ -35,6 +35,11 @@ The fraction of replicates that reached quasi-extinction within the simulated ti
 
 The number of replicates that reached quasi-extinction.
 
+### `quasi_extinct_recovered_by_end`
+
+How many of those replicates were above the threshold again at the final time step. They still count towards
+`quasi_extinction_probability`.
+
 ### `mean_time_to_quasi_extinction` and `median_time_to_quasi_extinction`
 
 These summarize the distribution of **times-to-quasi-extinction** across replicates.
@@ -42,7 +47,7 @@ These summarize the distribution of **times-to-quasi-extinction** across replica
 Important caveat:
 
 - These statistics are computed **only for replicates that did reach quasi-extinction**.
-- If no replicates reached quasi-extinction, these values are `NaN`.
+- If no replicates reached quasi-extinction, these values are `null`.
 
 Interpretation tip:
 
@@ -101,7 +106,7 @@ Notes:
 
 - The exported `female`/`male` counts are **totals across all classes** (age classes or stages).
   Class-by-class exports are not yet part of the standardized artefact set.
-- After a replicate reaches quasi-extinction, the remaining time steps are padded with zeros in exports.
+- A replicate carries on after it reaches quasi-extinction. Zeros mean that no animals are left.
 - If you set a carrying capacity `K`, totals are strictly bounded: `total <= K`.
 - Plots label the x-axis using `simulation.time_step_unit` (default: years).
 
@@ -352,14 +357,15 @@ It includes:
 
 - `fraction_at_or_below_threshold`: fraction of replicates meeting the configured quasi-extinction criterion at that time
   step
+- `fraction_ever_at_or_below_threshold`: fraction that have met the criterion at or before that time step
 - summary statistics of `total` across replicates:
   - `mean_total`, `median_total`
   - selected quantiles (`q05_total`, `q25_total`, `q75_total`, `q95_total`)
 
 Important interpretation note:
 
-- Because replicates are padded with zeros after quasi-extinction, the fraction at/below threshold is typically
-  a **non-decreasing** curve over time (replicates “stay” quasi-extinct once they cross the threshold).
+- Risk plots use `fraction_ever_at_or_below_threshold`, which never falls and ends at `quasi_extinction_probability`.
+  `fraction_at_or_below_threshold` can fall when populations recover. A gap between them shows recovery.
 
 ## Parameter uncertainty vs environmental stochasticity
 

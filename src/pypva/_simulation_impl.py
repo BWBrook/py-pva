@@ -59,9 +59,20 @@ class SimulationResult:
         obs_kind = str(self.observation.kind)
         obs_apply_to = str(self.observation.apply_to)
 
+        # Replicates that crossed the threshold but were above it again at the end.
+        n_recovered = sum(
+            1
+            for t, df in zip(self.quasi_extinction_times, self.trajectories, strict=True)
+            if t < np.inf
+            and not self.quasi_extinction.is_met(
+                female=int(df["female"].iloc[-1]), male=int(df["male"].iloc[-1])
+            )
+        )
+
         payload: dict[str, Any] = {
             "replicates": n_replicates,
             "quasi_extinct": n_extinct,
+            "quasi_extinct_recovered_by_end": n_recovered,
             "quasi_extinction_probability": quasi_extinction_probability,
             "mean_time_to_quasi_extinction": mean_time,
             "median_time_to_quasi_extinction": median_time,
@@ -352,8 +363,11 @@ def _run_one_replicate(
                 }
             )
 
+        # Crossing the threshold is recorded once; the replicate carries on so that rescue actions
+        # and recovery can play out. An empty population with no actions can only stay empty.
         extinct_at: float = 0.0 if pop.is_quasi_extinct(cfg.simulation.quasi_extinction) else np.inf
-        if extinct_at == np.inf:
+        last_gen = 0
+        if pop.total_population() > 0 or model.actions:
             for gen in range(1, cfg.simulation.time_steps + 1):
                 trend_surv = float(model.trends.survival_multiplier.multiplier_for_time_step(gen))
                 trend_fert = float(model.trends.fertility_multiplier.multiplier_for_time_step(gen))
@@ -446,12 +460,14 @@ def _run_one_replicate(
                         }
                     )
 
-                if pop.is_quasi_extinct(cfg.simulation.quasi_extinction):
+                last_gen = gen
+                if extinct_at == np.inf and pop.is_quasi_extinct(cfg.simulation.quasi_extinction):
                     extinct_at = float(gen)
+                if total_size == 0 and not model.actions:
                     break
 
-        if extinct_at < np.inf and extinct_at < cfg.simulation.time_steps:
-            for gen2 in range(int(extinct_at) + 1, cfg.simulation.time_steps + 1):
+        if last_gen < cfg.simulation.time_steps:
+            for gen2 in range(last_gen + 1, cfg.simulation.time_steps + 1):
                 records.append({"generation": gen2, "female": 0, "male": 0, "total": 0})
                 if genetics_state is not None:
                     gen_records.append(
@@ -665,7 +681,8 @@ def _run_one_replicate(
     extinct_at = (
         0.0 if cfg.simulation.quasi_extinction.is_met(female=total_f, male=total_m) else np.inf
     )
-    if extinct_at == np.inf:
+    last_gen = 0
+    if total > 0 or model.actions:
         for gen in range(1, cfg.simulation.time_steps + 1):
             trend_surv = float(model.trends.survival_multiplier.multiplier_for_time_step(gen))
             trend_fert = float(model.trends.fertility_multiplier.multiplier_for_time_step(gen))
@@ -877,12 +894,16 @@ def _run_one_replicate(
                     }
                 )
 
-            if cfg.simulation.quasi_extinction.is_met(female=total_f, male=total_m):
+            last_gen = gen
+            if extinct_at == np.inf and cfg.simulation.quasi_extinction.is_met(
+                female=total_f, male=total_m
+            ):
                 extinct_at = float(gen)
+            if total == 0 and not model.actions:
                 break
 
-    if extinct_at < np.inf and extinct_at < cfg.simulation.time_steps:
-        for gen2 in range(int(extinct_at) + 1, cfg.simulation.time_steps + 1):
+    if last_gen < cfg.simulation.time_steps:
+        for gen2 in range(last_gen + 1, cfg.simulation.time_steps + 1):
             trend_cap = float(
                 model.trends.carrying_capacity_multiplier.multiplier_for_time_step(gen2)
             )

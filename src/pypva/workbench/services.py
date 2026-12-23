@@ -25,6 +25,7 @@ import pandas as pd
 import yaml
 
 from .._version import __version__
+from ..io.json_text import json_text
 from ..io.read import read_run_outputs
 from ..output_contract import required_run_files
 from ..progress import ProgressCallback, ProgressEvent
@@ -77,7 +78,7 @@ def _write_json(path: Path, payload: object) -> None:
     with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", delete=False
     ) as handle:
-        handle.write(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+        handle.write(json_text(payload))
         temporary = Path(handle.name)
     temporary.replace(path)
 
@@ -580,7 +581,7 @@ class WorkbenchService:
         risk = pd.read_csv(scenario_dir / "risk_by_generation.csv")
         if list(risk["generation"]) != list(range(41)):
             raise WorkbenchError("no_mgmt risk generations are incomplete")
-        values = risk["fraction_at_or_below_threshold"].to_numpy(dtype=float)
+        values = risk["fraction_ever_at_or_below_threshold"].to_numpy(dtype=float)
         if not all(math.isfinite(float(value)) for value in values) or not bool(
             ((values >= 0) & (values <= 1)).all()
         ):
@@ -974,8 +975,8 @@ class WorkbenchService:
             rows.append(
                 {
                     "generation": int(row.generation),
-                    "canonical": float(row.fraction_at_or_below_threshold_canonical),
-                    "fork": float(row.fraction_at_or_below_threshold_fork),
+                    "canonical": float(row.fraction_ever_at_or_below_threshold_canonical),
+                    "fork": float(row.fraction_ever_at_or_below_threshold_fork),
                 }
             )
         return rows

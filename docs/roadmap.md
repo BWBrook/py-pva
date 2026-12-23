@@ -16,7 +16,8 @@
 
 - [x] Browser trial: the engine runs inside a web page with nothing to install, drawing each trajectory as it finishes
   (`web/`, `scripts/build_web.py`).
-- [ ] Check the trial's speed on an ordinary laptop.
+- [x] Check the trial's speed on a laptop: 7.9 s for 1,000 pig-control futures in Safari on a MacBook Neo.
+- [x] Engine changes: carry on below the threshold, trim without adding animals, average growth rate, plain messages.
 - [ ] Plan, then build, a browser workflow for non-specialists: choose a species type, enter vital rates with
   plain-language help, add threats and actions, and compare options. This now takes priority over further Woodhen work.
 

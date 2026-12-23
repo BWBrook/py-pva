@@ -19,6 +19,9 @@ Seed 8727, 1,000 replicates, Pyodide 314.0.8 in the desktop app's Chromium brows
 | Rodent eradication (5 years) | 0 | 1904 / 1904 | 0.7 / 1.5 |
 | Future baseline (75 years) | 0 | 2183 / 2181 | 8.4 / 17.4 |
 
+These counts predate the trimming change in
+[the engine changes](2026-12-23_engine-for-builder.md), after which they are 536, 363, 4, 0 and 0.
+
 Random draws are identical on both platforms. `np.exp` and matrix multiplication differ in the last digit, which
 occasionally changes one binomial or Poisson outcome and so the rest of that trajectory. With 300 replicates, total
 abundance was identical throughout for the first two scenarios and rodent eradication; 10 trajectories differed for
@@ -31,6 +34,6 @@ statistically equivalent across platforms.
   with a fast connection.
 - `tests/test_live.py` checks that streamed trajectories and final figures equal an ordinary run. The page itself has no
   automated test.
-- Not yet tested on an ordinary laptop, in Safari or in Firefox.
+- On a MacBook Neo in Safari, 1,000 pig-control futures took 7.9 seconds. Firefox is untested.
 - Stop replaces the worker, because Python cannot be interrupted mid-run without special server headers.
 - If speed becomes a problem, replicates have independent seeds and could be shared among several workers.

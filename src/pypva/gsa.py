@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,6 +13,7 @@ from ._version import __version__
 from .api import run
 from .config import PVAConfig, from_dict
 from .config_path import set_by_path
+from .io.json_text import json_text
 from .output_contract import CURRENT_OUTPUT_SCHEMA_VERSION
 
 
@@ -195,8 +195,7 @@ def _prcc(x: np.ndarray, y: np.ndarray) -> np.ndarray:
 
 
 def _write_json(path: Path, payload: object) -> None:
-    text = json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False)
-    path.write_text(text + "\n", encoding="utf-8")
+    path.write_text(json_text(payload), encoding="utf-8")
 
 
 @dataclass(frozen=True, slots=True)

@@ -252,7 +252,8 @@ class Population:
             return
 
         if demo_noise:
-            kept = rng.multinomial(self.carrying_capacity, counts / float(total))
+            # Survivors are drawn without replacement, so no class can gain animals.
+            kept = rng.multivariate_hypergeometric(counts, self.carrying_capacity)
         else:
             scaled = counts.astype(float) * (float(self.carrying_capacity) / float(total))
             kept = np.floor(scaled).astype(int)

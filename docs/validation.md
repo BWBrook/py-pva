@@ -68,7 +68,7 @@ combined by `criterion: any|all` (default: `any`).
 Notes:
 
 - If the initial population is already at/below the threshold, the replicate is quasi-extinct at **generation 0**.
-- After quasi-extinction, exported trajectories are padded with zeros for the remaining time steps.
+- The replicate carries on after quasi-extinction; only the first crossing is timed.
 
 ### Stochasticity sources
 

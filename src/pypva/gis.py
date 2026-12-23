@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import contextlib
-import json
 import math
 import shutil
 from dataclasses import dataclass
@@ -13,6 +12,7 @@ import yaml
 
 from .api import load_config
 from .config import PVAConfig, from_dict, write_yaml
+from .io.json_text import json_text
 from .project import ProjectConfigError, PVAProject, load_project, write_project
 
 
@@ -590,9 +590,7 @@ def ingest_ascii_grids_to_project(
             "default_dispersal": "no_emigration_identity_matrix",
         },
     }
-    (out_dir / "gis_metadata.json").write_text(
-        json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    (out_dir / "gis_metadata.json").write_text(json_text(meta, ensure_ascii=True), encoding="utf-8")
 
     if copy_inputs:
         inputs_dir = out_dir / "inputs"

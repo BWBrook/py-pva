@@ -14,6 +14,7 @@ from ._version import __version__
 from .api import run as run_pva
 from .api import write_outputs as write_run_outputs
 from .config import ConfigError, PVAConfig, load_config
+from .io.json_text import json_text, summary_number
 from .output_contract import CURRENT_OUTPUT_SCHEMA_VERSION, required_run_files
 from .progress import ProgressCallback, ProgressEvent
 from .project_output_contract import (
@@ -386,7 +387,7 @@ def write_project_outputs_metadata_full(
     if study_metadata:
         payload.update({str(k): v for k, v in study_metadata.items()})
     (out_dir / "project_metadata.json").write_text(
-        json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        json_text(payload, ensure_ascii=True), encoding="utf-8"
     )
 
 
@@ -526,7 +527,7 @@ def template_project_yaml() -> str:
 
 def _write_json(path: Path, payload: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(json_text(payload, ensure_ascii=True), encoding="utf-8")
 
 
 def _ensure_output_dir(out_dir: Path, *, overwrite: bool) -> None:
@@ -717,14 +718,14 @@ def run_project(
                 "quasi_extinction_total_threshold": qx.total,
                 "quasi_extinction_female_threshold": qx.female,
                 "quasi_extinction_male_threshold": qx.male,
-                "quasi_extinction_probability": float(
-                    summary.get("quasi_extinction_probability", float("nan"))
+                "quasi_extinction_probability": summary_number(
+                    summary, "quasi_extinction_probability"
                 ),
-                "median_time_to_quasi_extinction": float(
-                    summary.get("median_time_to_quasi_extinction", float("nan"))
+                "median_time_to_quasi_extinction": summary_number(
+                    summary, "median_time_to_quasi_extinction"
                 ),
-                "mean_time_to_quasi_extinction": float(
-                    summary.get("mean_time_to_quasi_extinction", float("nan"))
+                "mean_time_to_quasi_extinction": summary_number(
+                    summary, "mean_time_to_quasi_extinction"
                 ),
                 "reused": bool(reused),
             }

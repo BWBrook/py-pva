@@ -350,7 +350,9 @@ def _render_compare(ui: Any, output: Any, artifact: CompareArtifact, teal: str, 
                 "revision": row["revision"],
                 "probability": f"{float(str(row['probability'])):.3f}",
                 "interval": f"[{float(interval[0]):.3f}, {float(interval[1]):.3f}]",
-                "timing": f"{float(str(row['median_time_to_quasi_extinction'])):.1f}",
+                "timing": "none"
+                if row["median_time_to_quasi_extinction"] is None
+                else f"{float(str(row['median_time_to_quasi_extinction'])):.1f}",
             }
         )
     ui.table(

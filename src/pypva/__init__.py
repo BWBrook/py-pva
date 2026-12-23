@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from ._version import __version__
 from .api import ConfigError, PVAConfig, load_config, run, validate_config, write_outputs
+from .growth import expected_growth_rate
 from .result import PVAResult, RunMetadata
 
 # Public API contract version (bumped only on intentionally breaking API changes).
@@ -21,6 +22,7 @@ __all__ = [
     "RunMetadata",
     "__api_version__",
     "__version__",
+    "expected_growth_rate",
     "load_config",
     "run",
     "validate_config",

@@ -25,6 +25,7 @@ from .api import ConfigError, load_config, run, write_outputs
 from .config import from_dict
 from .config_path import set_by_path
 from .gsa import GSAResult, load_gsa_spec, run_gsa, write_gsa_outputs
+from .io.json_text import json_text, summary_number
 from .io.read import read_run_outputs
 from .metrics import risk_by_generation_from_result
 from .output_contract import CURRENT_OUTPUT_SCHEMA_VERSION
@@ -60,10 +61,7 @@ class _GSAWorkflowAnalysisError(ValueError):
 
 
 def _write_json(path: Path, payload: object) -> None:
-    path.write_text(
-        json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    path.write_text(json_text(payload), encoding="utf-8")
 
 
 def _ensure_output_dir(
@@ -138,15 +136,11 @@ def _summary_row(
         "quasi_extinction_total_threshold": qx.total,
         "quasi_extinction_female_threshold": qx.female,
         "quasi_extinction_male_threshold": qx.male,
-        "quasi_extinction_probability": float(
-            summary.get("quasi_extinction_probability", float("nan"))
+        "quasi_extinction_probability": summary_number(summary, "quasi_extinction_probability"),
+        "median_time_to_quasi_extinction": summary_number(
+            summary, "median_time_to_quasi_extinction"
         ),
-        "median_time_to_quasi_extinction": float(
-            summary.get("median_time_to_quasi_extinction", float("nan"))
-        ),
-        "mean_time_to_quasi_extinction": float(
-            summary.get("mean_time_to_quasi_extinction", float("nan"))
-        ),
+        "mean_time_to_quasi_extinction": summary_number(summary, "mean_time_to_quasi_extinction"),
     }
     if include_point_dir:
         row["point_dir"] = str(point_dir or "")
@@ -169,12 +163,12 @@ def _plot_compare_risk_tables(
             continue
         ax.plot(
             risk["generation"],
-            risk["fraction_at_or_below_threshold"],
+            risk["fraction_ever_at_or_below_threshold"],
             linewidth=2,
             label=name,
         )
     ax.set_xlabel(_time_step_xlabel_from_units(time_units))
-    ax.set_ylabel("Fraction at/below threshold")
+    ax.set_ylabel("Fraction that have reached the threshold")
     ax.set_title("Quasi-extinction risk over time")
     ax.legend()
     fig.tight_layout()

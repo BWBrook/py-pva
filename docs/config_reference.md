@@ -115,7 +115,7 @@ Number of replicate simulations to run.
 
 ### `simulation.quasi_extinction` (mapping, default: `{criterion: any, total: 50}`)
 
-Defines the quasi-extinction event used for stopping + risk metrics.
+Defines the quasi-extinction event used for risk metrics.
 
 Threshold conditions (when the corresponding field is set):
 
@@ -130,7 +130,8 @@ The `criterion` combines the specified conditions:
 
 Notes:
 
-- Once quasi-extinction triggers, the replicate is padded with zeros for the remaining time steps in exports.
+- The first crossing sets the time to quasi-extinction. The replicate then carries on, so later rescue actions still
+  happen and the population may recover. The crossing still counts towards the risk.
 - Literal extinction is the special case: `{total: 0, female: null, male: null}`.
 
 Constraints:
@@ -449,7 +450,7 @@ If set, enforces a strict population ceiling **after each generation update**:
 
 The exact density feedback depends on `model.population.density_dependence`:
 
-- `posthoc_cap` (default): multinomial thinning across all sex×class buckets so the post-cap total is exactly `K`
+- `posthoc_cap` (default): random removal, with every animal equally likely to go, so the post-cap total is exactly `K`
 - `births_cap`: births are limited to the remaining capacity after survival; if totals still exceed `K`
   (e.g., initial population already exceeds `K`), the engine falls back to post-hoc thinning to enforce the bound
 - `beverton_holt`, `ricker`, `theta_logistic`: apply a deterministic, density-dependent multiplier as a function of `N/K`
@@ -1012,7 +1013,8 @@ If plots are enabled, it also contains:
 One row per generation with decision-ready summaries:
 
 - `fraction_at_or_below_threshold`: fraction of replicates meeting the configured quasi-extinction criterion at that time
-  step
+  step (this can fall if populations recover)
+- `fraction_ever_at_or_below_threshold`: fraction that have met the criterion at or before that time step (the risk curve)
 - `quasi_extinction_*`: the quasi-extinction definition used (thresholds + criterion) for auditability
 - `mean_total`, `median_total`
 - quantiles of total population size (`q05_total`, `q25_total`, `q75_total`, `q95_total`)

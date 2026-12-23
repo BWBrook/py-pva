@@ -32,6 +32,10 @@ Notes:
 - `trajectories.csv` — rectangular replicate-by-time export (female/male/total)
 - `risk_by_generation.csv` — decision-ready risk-over-time table
 
+Values that could not be calculated, such as the median time to quasi-extinction when no replicate reached it, are
+`null` in JSON files. Folders written before this change may contain `NaN`, which strict JSON readers reject; py-pva
+still reads them.
+
 ### Optional artefacts (v1)
 
 Depending on config features, a run folder may also contain:

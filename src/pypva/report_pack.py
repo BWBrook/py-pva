@@ -128,7 +128,8 @@ def _flatten_summary(summary: dict[str, Any]) -> pd.DataFrame:
     rows: list[dict[str, object]] = []
     for label, key in keys:
         if key in summary:
-            rows.append({"metric": label, "value": summary.get(key)})
+            value = summary.get(key)
+            rows.append({"metric": label, "value": "not reached" if value is None else value})
     return pd.DataFrame(rows)
 
 
@@ -266,13 +267,13 @@ def _generate_compare_risk_plot(compare_dir: Path, *, out_png: Path) -> None:
         risk = risk_tables[name]
         ax.plot(
             risk["generation"],
-            risk["fraction_at_or_below_threshold"],
+            risk["fraction_ever_at_or_below_threshold"],
             linewidth=2,
             label=name,
         )
 
     ax.set_xlabel(xlabel)
-    ax.set_ylabel("Fraction at/below threshold")
+    ax.set_ylabel("Fraction that have reached the threshold")
     ax.set_title("Quasi-extinction risk over time")
     ax.legend()
     fig.tight_layout()

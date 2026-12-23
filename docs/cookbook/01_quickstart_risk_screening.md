@@ -24,7 +24,7 @@ pva run examples/cookbook/baseline_single.yaml --out results/cookbook/01_quickst
   - `quasi_extinction_probability`
   - `median_time_to_quasi_extinction`
 - `risk_by_generation.csv`
-  - `fraction_at_or_below_threshold` (risk curve)
+  - `fraction_ever_at_or_below_threshold` (risk curve)
 - `plots/risk_over_time.png`
 - `plots/trajectories.png`
 - `plots/extinction_hist.png`

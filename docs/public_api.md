@@ -81,6 +81,7 @@ import pypva
 
 - `pypva.load_config(path) -> PVAConfig`
 - `pypva.validate_config(config) -> None`
+- `pypva.expected_growth_rate(config) -> float` (average yearly multiplier for a small population; no simulation)
 - `pypva.run(config, *, seed=None, workers=None) -> PVAResult`
 - `pypva.write_outputs(config, result, out_dir, *, overwrite=False, make_plots=None) -> pathlib.Path`
 

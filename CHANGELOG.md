@@ -20,11 +20,19 @@ the dated release section.
   provisional five-scenario Woodhen reference translation.
 - Add an optional localhost-only Woodhen browser workbench for the bounded
   reproduce, one-field fork, run, and matched comparison journey.
+- Add `pypva.expected_growth_rate(config)`, the average yearly growth multiplier without crowding, chance or threats.
 - Add optional `birth_timing`, `mating_system` and `carrying_capacity_classes` population settings, class-specific
   `lethal_equivalents_survival`, and `purging_coefficient` (config schema v12). Defaults keep existing results.
 
 ### Changed
 
+- **Results change:** replicates now carry on after crossing the quasi-extinction threshold, so rescue actions below it
+  take effect. Trajectories and abundance summaries change wherever the threshold is above zero; the first crossing
+  still sets the risk. `risk_by_generation.csv` gains `fraction_ever_at_or_below_threshold`, which risk plots now use, and
+  `summary.json` gains `quasi_extinct_recovered_by_end`.
+- Mistyped settings now give a message naming the setting and the value. Fractions where a whole number is needed, and
+  text where true or false is needed, are refused; they used to be converted silently.
+- JSON result files write `null` where they used to write `NaN`.
 - Move the active development/runtime baseline from Python 3.12 to Python 3.14, including package metadata, CI,
   bootstrap instructions, and local desktop build tooling.
 - Share one replicate engine between serial and parallel simulation, isolate
@@ -33,6 +41,8 @@ the dated release section.
 
 ### Fixed
 
+- **Results change:** trimming to carrying capacity could add animals to a small class. It now only removes them, with
+  every animal equally likely to go.
 - Correct the Woodhen study so that it follows rPVA. The first revision halved recruitment and applied the summed
   inbreeding load to each of three classes, which drove captive breeding plus pig control extinct in every replicate.
 

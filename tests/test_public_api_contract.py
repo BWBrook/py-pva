@@ -14,6 +14,7 @@ def test_public_api_contract_symbols_are_stable() -> None:
         "PVAConfig",
         "PVAResult",
         "RunMetadata",
+        "expected_growth_rate",
         "load_config",
         "run",
         "validate_config",

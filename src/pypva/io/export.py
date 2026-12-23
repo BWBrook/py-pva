@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import csv
-import json
 import math
 from pathlib import Path
 
@@ -20,11 +19,11 @@ from ..metrics import (
     risk_by_generation_from_result,
 )
 from ..result import PVAResult
+from .json_text import json_text
 
 
 def _write_json(path: Path, payload: object) -> None:
-    text = json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False)
-    path.write_text(text + "\n", encoding="utf-8")
+    path.write_text(json_text(payload), encoding="utf-8")
 
 
 def _fmt_float(value: float) -> str:

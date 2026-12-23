@@ -47,6 +47,7 @@ def risk_by_generation(
                 "quasi_extinction_female_threshold",
                 "quasi_extinction_male_threshold",
                 "fraction_at_or_below_threshold",
+                "fraction_ever_at_or_below_threshold",
                 "mean_total",
                 "median_total",
             ]
@@ -85,6 +86,7 @@ def risk_by_generation(
         below = np.logical_or.reduce(conds)
 
     frac = below.mean(axis=0)
+    frac_ever = np.logical_or.accumulate(below, axis=1).mean(axis=0)
     mean_total = totals_arr.mean(axis=0)
 
     # Always compute median as the 0.5 quantile and include the requested quantiles.
@@ -101,6 +103,7 @@ def risk_by_generation(
             "quasi_extinction_female_threshold": quasi_extinction.female,
             "quasi_extinction_male_threshold": quasi_extinction.male,
             "fraction_at_or_below_threshold": frac,
+            "fraction_ever_at_or_below_threshold": frac_ever,
             "mean_total": mean_total,
             "median_total": median_total,
         }

@@ -1,5 +1,16 @@
 # Decisions
 
+## 2026-12-23 — Quasi-extinction is an event, not an end point
+
+**Decision:** Crossing the threshold sets a replicate's time to quasi-extinction once, and the replicate then carries on.
+Risk is still the share of replicates that ever crossed. A recovery is reported separately and does not lower the risk.
+An empty population stops early only when no actions are configured, because nothing could bring it back.
+
+**Rationale:** Stopping at the threshold meant that a last-ditch release could never be tested, and wrote zeros for
+populations that still had animals.
+
+**Consequences:** Abundance results change for thresholds above zero. Results for literal extinction are unaffected.
+
 ## 2026-12-23 — The guided builder runs in the visitor's browser
 
 **Decision:** The builder will be a static web page that runs the Python engine in a web worker through Pyodide, with

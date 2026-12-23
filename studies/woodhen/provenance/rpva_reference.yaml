@@ -2,7 +2,7 @@ schema_version: 1
 description: >-
   End-of-horizon female extinction risk and median surviving females for the five Woodhen
   scenarios in rPVA and in this translation. Regenerate the rPVA rows with
-  scripts/woodhen_rpva_reference.R.
+  scripts/woodhen_rpva_reference.R. The class_load change was adopted in rPVA itself in aebd3da.
 source_commit: c8bf708
 rpva_seed: 123
 columns: [extinction_risk, median_surviving_females]
@@ -27,14 +27,14 @@ rpva:
     future_baseline: [0.000, 1126]
 py_pva:
   study:  # this bundle; 2,000 replicates (300 for the last two scenarios), seed 8727
-    no_mgmt: [0.598, 12]
+    no_mgmt: [0.546, 15]
     pig_control: [0.371, 61]
-    captive_pig: [0.005, 144]
-    rodent_eradication: [0.000, 961]
-    future_baseline: [0.000, 1089.5]
+    captive_pig: [0.004, 149]
+    rodent_eradication: [0.000, 965]
+    future_baseline: [0.000, 1103]
   unrestricted:  # mating_system: unrestricted; compare with class_load_unrestricted
-    no_mgmt: [0.197, 19]
-    pig_control: [0.100, 137]
-    captive_pig: [0.002, 156]
-    rodent_eradication: [0.000, 1005]
+    no_mgmt: [0.181, 20]
+    pig_control: [0.100, 140]
+    captive_pig: [0.002, 159]
+    rodent_eradication: [0.000, 1009.5]
     future_baseline: [0.000, 1118]

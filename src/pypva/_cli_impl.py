@@ -31,6 +31,7 @@ from .gis import (
     ingest_ascii_grids_to_project,
 )
 from .gsa import GSASpecError
+from .io.json_text import json_text
 from .io.read import read_run_outputs
 from .mark_recapture import fit_cjs_constant, read_capture_history_csv
 from .metrics import risk_by_generation_from_result
@@ -517,8 +518,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _write_json(path: Path, payload: object) -> None:
-    text = json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False)
-    path.write_text(text + "\n", encoding="utf-8")
+    path.write_text(json_text(payload), encoding="utf-8")
 
 
 def _ensure_output_dir(out_dir: Path, *, overwrite: bool) -> None:

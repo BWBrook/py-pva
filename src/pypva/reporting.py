@@ -89,11 +89,11 @@ class Reporter:
         fig, ax = plt.subplots(figsize=(7, 4))
         ax.plot(
             risk["generation"],
-            risk["fraction_at_or_below_threshold"],
+            risk["fraction_ever_at_or_below_threshold"],
             linewidth=2,
         )
         ax.set_xlabel(self._time_step_xlabel())
-        ax.set_ylabel("Fraction at/below threshold")
+        ax.set_ylabel("Fraction that have reached the threshold")
         ax.set_title(f"{event_name.capitalize()} risk over time")
         fig.tight_layout()
         fig.savefig(str(output_path))

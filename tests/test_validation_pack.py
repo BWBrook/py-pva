@@ -96,7 +96,7 @@ def test_initial_quasi_extinct_counts_as_time_zero() -> None:
     assert result.quasi_extinction_times == [0.0]
     df = result.trajectories[0]
     assert df["generation"].tolist() == [0, 1, 2, 3, 4, 5]
-    assert df["total"].tolist() == [20, 0, 0, 0, 0, 0]
+    assert df["total"].tolist() == [20, 20, 20, 20, 20, 20]
 
     assert result.summary["replicates"] == 1
     assert result.summary["quasi_extinct"] == 1

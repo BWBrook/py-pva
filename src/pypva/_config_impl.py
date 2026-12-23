@@ -49,22 +49,86 @@ def _require_keys(dct: dict[str, Any], allowed: set[str], context: str) -> None:
         raise ConfigError(f"{context}: unknown keys: {unknown_str}. Allowed keys: {allowed_str}")
 
 
+def _show(value: Any) -> str:
+    if value is None:
+        return "nothing"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return f'"{value}"'
+    if isinstance(value, dict):
+        return "a group of settings"
+    if isinstance(value, list):
+        return "a list"
+    return str(value)
+
+
+def _as_float(value: Any, *, context: str) -> float:
+    # YAML reads 1e-3 as text, so numeric text is accepted.
+    try:
+        if isinstance(value, bool):
+            raise TypeError
+        number = float(value)
+    except TypeError, ValueError:
+        raise ConfigError(f"{context}: expected a number, but got {_show(value)}") from None
+    if not np.isfinite(number):
+        raise ConfigError(f"{context}: expected an ordinary number, but got {_show(value)}")
+    return number
+
+
+def _as_int(value: Any, *, context: str) -> int:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    number = _as_float(value, context=context)
+    if number != int(number):
+        raise ConfigError(f"{context}: expected a whole number, but got {_show(value)}")
+    return int(number)
+
+
+def _as_bool(value: Any, *, context: str) -> bool:
+    if isinstance(value, bool) or (isinstance(value, int) and value in {0, 1}):
+        return bool(value)
+    raise ConfigError(f"{context}: expected true or false, but got {_show(value)}")
+
+
+def _optional_int(value: Any, *, context: str) -> int | None:
+    return None if value is None else _as_int(value, context=context)
+
+
+def _optional_float(value: Any, *, context: str) -> float | None:
+    """Check an optional number but return it as written, so config hashes stay the same."""
+    if value is None:
+        return None
+    number = _as_float(value, context=context)
+    return value if isinstance(value, int) else number
+
+
+def _optional_str(value: Any, *, context: str) -> str | None:
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, (dict, list)):
+        raise ConfigError(f"{context}: expected a name, but got {_show(value)}")
+    return str(value)
+
+
+def _optional_strs(value: Any, *, context: str) -> list[str] | None:
+    return None if value is None else _as_list_strs(value, context=context)
+
+
+def _optional_ints(value: Any, *, context: str) -> list[int] | None:
+    return None if value is None else _as_list_ints(value, context=context)
+
+
 def _as_list_floats(value: Any, *, context: str) -> list[float]:
     if not isinstance(value, list):
-        raise ConfigError(f"{context}: expected a list, got {type(value).__name__}")
-    try:
-        return [float(x) for x in value]
-    except (TypeError, ValueError) as exc:  # pragma: no cover
-        raise ConfigError(f"{context}: list must contain numbers") from exc
+        raise ConfigError(f"{context}: expected a list of numbers, but got {_show(value)}")
+    return [_as_float(x, context=f"{context}[{i}]") for i, x in enumerate(value)]
 
 
 def _as_list_ints(value: Any, *, context: str) -> list[int]:
     if not isinstance(value, list):
-        raise ConfigError(f"{context}: expected a list, got {type(value).__name__}")
-    try:
-        return [int(x) for x in value]
-    except (TypeError, ValueError) as exc:  # pragma: no cover
-        raise ConfigError(f"{context}: list must contain integers") from exc
+        raise ConfigError(f"{context}: expected a list of whole numbers, but got {_show(value)}")
+    return [_as_int(x, context=f"{context}[{i}]") for i, x in enumerate(value)]
 
 
 def _as_list_strs(value: Any, *, context: str) -> list[str]:
@@ -197,15 +261,7 @@ class AgeVitalRatesConfig:
 def _as_matrix_floats(value: Any, *, context: str) -> list[list[float]]:
     if not isinstance(value, list):
         raise ConfigError(f"{context}: expected a list of lists, got {type(value).__name__}")
-    out: list[list[float]] = []
-    for i, row in enumerate(value):
-        if not isinstance(row, list):
-            raise ConfigError(f"{context}[{i}]: expected a list, got {type(row).__name__}")
-        try:
-            out.append([float(x) for x in row])
-        except (TypeError, ValueError) as exc:  # pragma: no cover
-            raise ConfigError(f"{context}[{i}]: row must contain numbers") from exc
-    return out
+    return [_as_list_floats(row, context=f"{context}[{i}]") for i, row in enumerate(value)]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1751,11 +1807,11 @@ def _parse_multiplier_distribution(
     _require_keys(raw, {"dist", "value", "sd", "sigma", "low", "high"}, context=context)
     return MultiplierDistributionConfig(
         dist=str(raw.get("dist", "fixed")),
-        value=float(raw.get("value", 1.0)),
-        sd=float(raw.get("sd", 0.0)),
-        sigma=float(raw.get("sigma", 0.0)),
-        low=float(raw.get("low", 1.0)),
-        high=float(raw.get("high", 1.0)),
+        value=_as_float(raw.get("value", 1.0), context=f"{context}.value"),
+        sd=_as_float(raw.get("sd", 0.0), context=f"{context}.sd"),
+        sigma=_as_float(raw.get("sigma", 0.0), context=f"{context}.sigma"),
+        low=_as_float(raw.get("low", 1.0), context=f"{context}.low"),
+        high=_as_float(raw.get("high", 1.0), context=f"{context}.high"),
     )
 
 
@@ -1778,10 +1834,14 @@ def _parse_density_dependence(
     return DensityDependenceConfig(
         kind=str(raw.get("kind", "posthoc_cap")),
         apply_to=str(raw.get("apply_to", "fertility")),
-        alpha=float(raw.get("alpha", 1.0)),
-        theta=float(raw.get("theta", 1.0)),
-        survival_classes=raw.get("survival_classes"),
-        fertility_classes=raw.get("fertility_classes"),
+        alpha=_as_float(raw.get("alpha", 1.0), context=f"{context}.alpha"),
+        theta=_as_float(raw.get("theta", 1.0), context=f"{context}.theta"),
+        survival_classes=_optional_ints(
+            raw.get("survival_classes"), context=f"{context}.survival_classes"
+        ),
+        fertility_classes=_optional_ints(
+            raw.get("fertility_classes"), context=f"{context}.fertility_classes"
+        ),
     )
 
 
@@ -1808,13 +1868,17 @@ def _parse_allee(
         context=context,
     )
     return AlleeEffectConfig(
-        enabled=bool(raw.get("enabled", False)),
+        enabled=_as_bool(raw.get("enabled", False), context=f"{context}.enabled"),
         kind=str(raw.get("kind", "saturating")),
-        threshold=float(raw.get("threshold", 0.0)),
-        exponent=float(raw.get("exponent", 1.0)),
+        threshold=_as_float(raw.get("threshold", 0.0), context=f"{context}.threshold"),
+        exponent=_as_float(raw.get("exponent", 1.0), context=f"{context}.exponent"),
         apply_to=str(raw.get("apply_to", "fertility")),
-        survival_classes=raw.get("survival_classes"),
-        fertility_classes=raw.get("fertility_classes"),
+        survival_classes=_optional_ints(
+            raw.get("survival_classes"), context=f"{context}.survival_classes"
+        ),
+        fertility_classes=_optional_ints(
+            raw.get("fertility_classes"), context=f"{context}.fertility_classes"
+        ),
     )
 
 
@@ -1837,7 +1901,9 @@ def _parse_env_correlation(
         fertility=_as_matrix_floats(fert, context=f"{context}.fertility")
         if fert is not None
         else None,
-        survival_fertility_rho=float(raw.get("survival_fertility_rho", 0.0)),
+        survival_fertility_rho=_as_float(
+            raw.get("survival_fertility_rho", 0.0), context=f"{context}.survival_fertility_rho"
+        ),
     )
 
 
@@ -1870,17 +1936,27 @@ def _parse_time_trend(raw: object, *, context: str) -> TimeTrendConfig:
         _require_keys(s_raw, {"time_step", "multiplier"}, context=f"{context}.steps[{i}]")
         steps.append(
             TrendStepConfig(
-                time_step=int(s_raw.get("time_step", 0)),
-                multiplier=float(s_raw.get("multiplier", 1.0)),
+                time_step=_as_int(
+                    s_raw.get("time_step", 0), context=f"{context}.steps[{i}].time_step"
+                ),
+                multiplier=_as_float(
+                    s_raw.get("multiplier", 1.0), context=f"{context}.steps[{i}].multiplier"
+                ),
             )
         )
     return TimeTrendConfig(
         kind=str(raw.get("kind", "none")),
         steps=steps,
-        start_time_step=raw.get("start_time_step"),
-        end_time_step=raw.get("end_time_step"),
-        start_multiplier=raw.get("start_multiplier"),
-        end_multiplier=raw.get("end_multiplier"),
+        start_time_step=_optional_int(
+            raw.get("start_time_step"), context=f"{context}.start_time_step"
+        ),
+        end_time_step=_optional_int(raw.get("end_time_step"), context=f"{context}.end_time_step"),
+        start_multiplier=_optional_float(
+            raw.get("start_multiplier"), context=f"{context}.start_multiplier"
+        ),
+        end_multiplier=_optional_float(
+            raw.get("end_multiplier"), context=f"{context}.end_multiplier"
+        ),
     )
 
 
@@ -1947,19 +2023,21 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
     )
     qx = QuasiExtinctionConfig(
         criterion=str(qx_raw.get("criterion", "any")),
-        total=qx_raw.get("total"),
-        female=qx_raw.get("female"),
-        male=qx_raw.get("male"),
+        total=_optional_int(qx_raw.get("total"), context="simulation.quasi_extinction.total"),
+        female=_optional_int(qx_raw.get("female"), context="simulation.quasi_extinction.female"),
+        male=_optional_int(qx_raw.get("male"), context="simulation.quasi_extinction.male"),
     )
     sim = SimulationConfig(
-        time_steps=int(sim_raw.get("time_steps", 100)),
-        replicates=int(sim_raw.get("replicates", 100)),
+        time_steps=_as_int(sim_raw.get("time_steps", 100), context="simulation.time_steps"),
+        replicates=_as_int(sim_raw.get("replicates", 100), context="simulation.replicates"),
         quasi_extinction=qx,
-        demo_noise=bool(sim_raw.get("demo_noise", True)),
-        env_noise=bool(sim_raw.get("env_noise", True)),
-        seed=sim_raw.get("seed"),
+        demo_noise=_as_bool(sim_raw.get("demo_noise", True), context="simulation.demo_noise"),
+        env_noise=_as_bool(sim_raw.get("env_noise", True), context="simulation.env_noise"),
+        seed=_optional_int(sim_raw.get("seed"), context="simulation.seed"),
         time_step_unit=str(sim_raw.get("time_step_unit", "years")),
-        time_step_length=sim_raw.get("time_step_length", 1.0),
+        time_step_length=_optional_float(
+            sim_raw.get("time_step_length", 1.0), context="simulation.time_step_length"
+        ),
     )
 
     model_raw = data.get("model", {})
@@ -1988,7 +2066,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
     _require_keys(structure_raw, {"kind", "stages"}, context="model.structure")
     structure = StructureConfig(
         kind=str(structure_raw.get("kind", "age")),
-        stages=structure_raw.get("stages"),
+        stages=_optional_strs(structure_raw.get("stages"), context="model.structure.stages"),
     )
     structure.validate()
 
@@ -2028,8 +2106,14 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         context="model.genetics.external_source",
     )
     external = GeneticsSourceConfig(
-        inbreeding_coefficient=float(external_raw.get("inbreeding_coefficient", 0.0)),
-        gene_diversity=float(external_raw.get("gene_diversity", 1.0)),
+        inbreeding_coefficient=_as_float(
+            external_raw.get("inbreeding_coefficient", 0.0),
+            context="model.genetics.external_source.inbreeding_coefficient",
+        ),
+        gene_diversity=_as_float(
+            external_raw.get("gene_diversity", 1.0),
+            context="model.genetics.external_source.gene_diversity",
+        ),
     )
 
     id_raw = genetics_raw.get("inbreeding_depression", {})
@@ -2069,29 +2153,45 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
     )
     le_raw = id_raw.get("lethal_equivalents_survival", 0.0)
     inbreeding_dep = InbreedingDepressionConfig(
-        enabled=bool(id_raw.get("enabled", False)),
+        enabled=_as_bool(
+            id_raw.get("enabled", False), context="model.genetics.inbreeding_depression.enabled"
+        ),
         lethal_equivalents_survival=(
             _as_list_floats(
                 le_raw,
                 context="model.genetics.inbreeding_depression.lethal_equivalents_survival",
             )
             if isinstance(le_raw, list)
-            else float(le_raw)
+            else _as_float(
+                le_raw, context="model.genetics.inbreeding_depression.lethal_equivalents_survival"
+            )
         ),
-        b_on_fertility=float(id_raw.get("b_on_fertility", 0.0)),
+        b_on_fertility=_as_float(
+            id_raw.get("b_on_fertility", 0.0),
+            context="model.genetics.inbreeding_depression.b_on_fertility",
+        ),
         survival_classes=surv_classes,
         fertility_classes=fert_classes,
-        purging_coefficient=float(id_raw.get("purging_coefficient", 0.0)),
+        purging_coefficient=_as_float(
+            id_raw.get("purging_coefficient", 0.0),
+            context="model.genetics.inbreeding_depression.purging_coefficient",
+        ),
     )
 
     genetics = GeneticsConfig(
-        enabled=bool(genetics_raw.get("enabled", False)),
-        initial_inbreeding_coefficient=float(
-            genetics_raw.get("initial_inbreeding_coefficient", 0.0)
+        enabled=_as_bool(genetics_raw.get("enabled", False), context="model.genetics.enabled"),
+        initial_inbreeding_coefficient=_as_float(
+            genetics_raw.get("initial_inbreeding_coefficient", 0.0),
+            context="model.genetics.initial_inbreeding_coefficient",
         ),
-        initial_gene_diversity=genetics_raw.get("initial_gene_diversity"),
-        ne_n_ratio=float(genetics_raw.get("ne_n_ratio", 1.0)),
-        ne_window=int(genetics_raw.get("ne_window", 1)),
+        initial_gene_diversity=_optional_float(
+            genetics_raw.get("initial_gene_diversity"),
+            context="model.genetics.initial_gene_diversity",
+        ),
+        ne_n_ratio=_as_float(
+            genetics_raw.get("ne_n_ratio", 1.0), context="model.genetics.ne_n_ratio"
+        ),
+        ne_window=_as_int(genetics_raw.get("ne_window", 1), context="model.genetics.ne_window"),
         external_source=external,
         inbreeding_depression=inbreeding_dep,
     )
@@ -2127,8 +2227,12 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             male_fertility=_as_list_floats(
                 vital_raw.get("male_fertility", []), context="model.vital_rates.male_fertility"
             ),
-            env_sd_survival=float(vital_raw.get("env_sd_survival", 0.0)),
-            env_sd_fertility=float(vital_raw.get("env_sd_fertility", 0.0)),
+            env_sd_survival=_as_float(
+                vital_raw.get("env_sd_survival", 0.0), context="model.vital_rates.env_sd_survival"
+            ),
+            env_sd_fertility=_as_float(
+                vital_raw.get("env_sd_fertility", 0.0), context="model.vital_rates.env_sd_fertility"
+            ),
             env_correlation=_parse_env_correlation(
                 vital_raw.get("env_correlation"), context="model.vital_rates.env_correlation"
             ),
@@ -2162,8 +2266,12 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             male_fertility=_as_list_floats(
                 vital_raw.get("male_fertility", []), context="model.vital_rates.male_fertility"
             ),
-            env_sd_survival=float(vital_raw.get("env_sd_survival", 0.0)),
-            env_sd_fertility=float(vital_raw.get("env_sd_fertility", 0.0)),
+            env_sd_survival=_as_float(
+                vital_raw.get("env_sd_survival", 0.0), context="model.vital_rates.env_sd_survival"
+            ),
+            env_sd_fertility=_as_float(
+                vital_raw.get("env_sd_fertility", 0.0), context="model.vital_rates.env_sd_fertility"
+            ),
             env_correlation=_parse_env_correlation(
                 vital_raw.get("env_correlation"), context="model.vital_rates.env_correlation"
             ),
@@ -2198,14 +2306,22 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             initial_males=_as_list_ints(
                 pop_raw.get("initial_males", []), context="model.population.initial_males"
             ),
-            carrying_capacity=pop_raw.get("carrying_capacity"),
+            carrying_capacity=_optional_int(
+                pop_raw.get("carrying_capacity"), context="model.population.carrying_capacity"
+            ),
             density_dependence=_parse_density_dependence(
                 pop_raw.get("density_dependence"), context="model.population.density_dependence"
             ),
             allee=_parse_allee(pop_raw.get("allee"), context="model.population.allee"),
-            reproduction_age=int(pop_raw.get("reproduction_age", 1)),
-            reproduction_stages=pop_raw.get("reproduction_stages"),
-            male_birth_prop=float(pop_raw.get("male_birth_prop", 0.5)),
+            reproduction_age=_as_int(
+                pop_raw.get("reproduction_age", 1), context="model.population.reproduction_age"
+            ),
+            reproduction_stages=_optional_ints(
+                pop_raw.get("reproduction_stages"), context="model.population.reproduction_stages"
+            ),
+            male_birth_prop=_as_float(
+                pop_raw.get("male_birth_prop", 0.5), context="model.population.male_birth_prop"
+            ),
             carrying_capacity_classes=(
                 None
                 if pop_raw.get("carrying_capacity_classes") is None
@@ -2272,7 +2388,10 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                     pop2_raw.get("initial_males", []),
                     context=f"model.metapopulation.patches[{i}].population.initial_males",
                 ),
-                carrying_capacity=pop2_raw.get("carrying_capacity"),
+                carrying_capacity=_optional_int(
+                    pop2_raw.get("carrying_capacity"),
+                    context=f"model.metapopulation.patches[{i}].population.carrying_capacity",
+                ),
                 density_dependence=_parse_density_dependence(
                     pop2_raw.get("density_dependence"),
                     context=f"model.metapopulation.patches[{i}].population.density_dependence",
@@ -2281,9 +2400,18 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                     pop2_raw.get("allee"),
                     context=f"model.metapopulation.patches[{i}].population.allee",
                 ),
-                reproduction_age=int(pop2_raw.get("reproduction_age", 1)),
-                reproduction_stages=pop2_raw.get("reproduction_stages"),
-                male_birth_prop=float(pop2_raw.get("male_birth_prop", 0.5)),
+                reproduction_age=_as_int(
+                    pop2_raw.get("reproduction_age", 1),
+                    context=f"model.metapopulation.patches[{i}].population.reproduction_age",
+                ),
+                reproduction_stages=_optional_ints(
+                    pop2_raw.get("reproduction_stages"),
+                    context=f"model.metapopulation.patches[{i}].population.reproduction_stages",
+                ),
+                male_birth_prop=_as_float(
+                    pop2_raw.get("male_birth_prop", 0.5),
+                    context=f"model.metapopulation.patches[{i}].population.male_birth_prop",
+                ),
                 carrying_capacity_classes=(
                     None
                     if pop2_raw.get("carrying_capacity_classes") is None
@@ -2328,23 +2456,27 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                     context=f"model.metapopulation.patches[{i}].habitat.updates[{k}]",
                 )
                 cap_raw = u_raw.get("carrying_capacity")
-                cap_val: int | None
-                if cap_raw is None:
-                    cap_val = None
-                else:
-                    try:
-                        cap_val = int(cap_raw)
-                    except (TypeError, ValueError) as exc:  # pragma: no cover
-                        base_ctx = f"model.metapopulation.patches[{i}].habitat.updates[{k}]"
-                        ctx = f"{base_ctx}.carrying_capacity"
-                        raise ConfigError(f"{ctx}: expected int or null") from exc
+                cap_val = _optional_int(
+                    cap_raw,
+                    context=f"model.metapopulation.patches[{i}].habitat.updates[{k}].carrying_capacity",
+                )
 
                 enabled_raw = u_raw.get("enabled")
-                enabled_val = None if enabled_raw is None else bool(enabled_raw)
+                enabled_val = (
+                    None
+                    if enabled_raw is None
+                    else _as_bool(
+                        enabled_raw,
+                        context=f"model.metapopulation.patches[{i}].habitat.updates[{k}].enabled",
+                    )
+                )
 
                 updates.append(
                     HabitatUpdateConfig(
-                        generation=int(u_raw.get("generation", 0)),
+                        generation=_as_int(
+                            u_raw.get("generation", 0),
+                            context=f"model.metapopulation.patches[{i}].habitat.updates[{k}].generation",
+                        ),
                         carrying_capacity=cap_val,
                         enabled=enabled_val,
                     )
@@ -2354,7 +2486,10 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                 PatchConfig(
                     name=str(p_raw.get("name", "")),
                     population=pop2,
-                    enabled=bool(p_raw.get("enabled", True)),
+                    enabled=_as_bool(
+                        p_raw.get("enabled", True),
+                        context=f"model.metapopulation.patches[{i}].enabled",
+                    ),
                     habitat=habitat,
                 )
             )
@@ -2381,7 +2516,9 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         metapop = MetapopulationConfig(
             patches=patches,
             dispersal=dispersal,
-            env_correlation=float(meta_raw.get("env_correlation", 0.0)),
+            env_correlation=_as_float(
+                meta_raw.get("env_correlation", 0.0), context="model.metapopulation.env_correlation"
+            ),
         )
 
     actions_raw = model_raw.get("actions", [])
@@ -2411,13 +2548,23 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
             trigger = ActionTriggerConfig(
                 metric=str(trigger_raw.get("metric", "")),
                 op=str(trigger_raw.get("op", "")),
-                value=float(trigger_raw.get("value", 0.0)),
-                patch=trigger_raw.get("patch"),
+                value=_as_float(
+                    trigger_raw.get("value", 0.0), context=f"model.actions[{i}].trigger.value"
+                ),
+                patch=_optional_str(
+                    trigger_raw.get("patch"), context=f"model.actions[{i}].trigger.patch"
+                ),
             )
 
-        max_applications = int(a_raw.get("max_applications", 1))
+        max_applications = _as_int(
+            a_raw.get("max_applications", 1), context=f"model.actions[{i}].max_applications"
+        )
         at_time_step = a_raw.get("at_time_step")
-        at_val: int | None = None if at_time_step is None else int(at_time_step)
+        at_val: int | None = (
+            None
+            if at_time_step is None
+            else _as_int(at_time_step, context=f"model.actions[{i}].at_time_step")
+        )
 
         if kind == "harvest":
             _require_keys(
@@ -2460,8 +2607,10 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                     sex=str(a_raw.get("sex", "both")),
                     classes=classes_list,
                     mode=str(a_raw.get("mode", "proportional")),
-                    quota=a_raw.get("quota"),
-                    proportion=a_raw.get("proportion"),
+                    quota=_optional_int(a_raw.get("quota"), context=f"model.actions[{i}].quota"),
+                    proportion=_optional_float(
+                        a_raw.get("proportion"), context=f"model.actions[{i}].proportion"
+                    ),
                 )
             )
             continue
@@ -2511,8 +2660,14 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                     context=f"model.actions[{i}].source_genetics",
                 )
                 src = GeneticsSourceConfig(
-                    inbreeding_coefficient=float(src_raw.get("inbreeding_coefficient", 0.0)),
-                    gene_diversity=float(src_raw.get("gene_diversity", 1.0)),
+                    inbreeding_coefficient=_as_float(
+                        src_raw.get("inbreeding_coefficient", 0.0),
+                        context=f"model.actions[{i}].source_genetics.inbreeding_coefficient",
+                    ),
+                    gene_diversity=_as_float(
+                        src_raw.get("gene_diversity", 1.0),
+                        context=f"model.actions[{i}].source_genetics.gene_diversity",
+                    ),
                 )
             actions.append(
                 SupplementationActionConfig(
@@ -2590,16 +2745,28 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
                         context=f"model.actions[{i}].moves[{j}].source_genetics",
                     )
                     src2 = GeneticsSourceConfig(
-                        inbreeding_coefficient=float(src2_raw.get("inbreeding_coefficient", 0.0)),
-                        gene_diversity=float(src2_raw.get("gene_diversity", 1.0)),
+                        inbreeding_coefficient=_as_float(
+                            src2_raw.get("inbreeding_coefficient", 0.0),
+                            context=f"model.actions[{i}].moves[{j}].source_genetics.inbreeding_coefficient",
+                        ),
+                        gene_diversity=_as_float(
+                            src2_raw.get("gene_diversity", 1.0),
+                            context=f"model.actions[{i}].moves[{j}].source_genetics.gene_diversity",
+                        ),
                     )
                 moves.append(
                     TranslocationMoveConfig(
-                        from_patch=m_raw.get("from_patch"),
+                        from_patch=_optional_str(
+                            m_raw.get("from_patch"),
+                            context=f"model.actions[{i}].moves[{j}].from_patch",
+                        ),
                         to_patch=str(m_raw.get("to_patch", "")),
                         female_by_class=f_by,
                         male_by_class=m_by,
-                        strict=bool(m_raw.get("strict", False)),
+                        strict=_as_bool(
+                            m_raw.get("strict", False),
+                            context=f"model.actions[{i}].moves[{j}].strict",
+                        ),
                         source_genetics=src2,
                     )
                 )
@@ -2699,11 +2866,20 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         )
         duration = DurationDistributionConfig(
             dist=str(dur_raw.get("dist", "fixed")),
-            value=int(dur_raw.get("value", 1)),
-            p=float(dur_raw.get("p", 1.0)),
-            low=int(dur_raw.get("low", 1)),
-            high=int(dur_raw.get("high", 1)),
-            max_duration=dur_raw.get("max_duration"),
+            value=_as_int(
+                dur_raw.get("value", 1), context=f"model.catastrophe.events[{i}].duration.value"
+            ),
+            p=_as_float(dur_raw.get("p", 1.0), context=f"model.catastrophe.events[{i}].duration.p"),
+            low=_as_int(
+                dur_raw.get("low", 1), context=f"model.catastrophe.events[{i}].duration.low"
+            ),
+            high=_as_int(
+                dur_raw.get("high", 1), context=f"model.catastrophe.events[{i}].duration.high"
+            ),
+            max_duration=_optional_int(
+                dur_raw.get("max_duration"),
+                context=f"model.catastrophe.events[{i}].duration.max_duration",
+            ),
         )
         params_raw = e_raw.get("params", {})
         if params_raw is None:
@@ -2713,22 +2889,43 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         events.append(
             CatastropheEventConfig(
                 id=str(e_raw.get("id", "")).strip(),
-                probability=float(e_raw.get("probability", 0.0)),
+                probability=_as_float(
+                    e_raw.get("probability", 0.0),
+                    context=f"model.catastrophe.events[{i}].probability",
+                ),
                 kind=str(e_raw.get("kind", "standard")).strip() or "standard",
                 duration=duration,
                 scope=str(e_raw.get("scope", "global")),
-                patches=e_raw.get("patches"),
+                patches=_optional_strs(
+                    e_raw.get("patches"), context=f"model.catastrophe.events[{i}].patches"
+                ),
                 params=dict(params_raw),
-                survival_multiplier=float(e_raw.get("survival_multiplier", 1.0)),
-                fertility_multiplier=float(e_raw.get("fertility_multiplier", 1.0)),
-                carrying_capacity_multiplier=float(e_raw.get("carrying_capacity_multiplier", 1.0)),
-                mortality_rate=float(e_raw.get("mortality_rate", 0.0)),
+                survival_multiplier=_as_float(
+                    e_raw.get("survival_multiplier", 1.0),
+                    context=f"model.catastrophe.events[{i}].survival_multiplier",
+                ),
+                fertility_multiplier=_as_float(
+                    e_raw.get("fertility_multiplier", 1.0),
+                    context=f"model.catastrophe.events[{i}].fertility_multiplier",
+                ),
+                carrying_capacity_multiplier=_as_float(
+                    e_raw.get("carrying_capacity_multiplier", 1.0),
+                    context=f"model.catastrophe.events[{i}].carrying_capacity_multiplier",
+                ),
+                mortality_rate=_as_float(
+                    e_raw.get("mortality_rate", 0.0),
+                    context=f"model.catastrophe.events[{i}].mortality_rate",
+                ),
             )
         )
 
     # Backward-compatibility: allow a single legacy event via probability/mortality_rate.
-    legacy_prob = float(cat_raw.get("probability", 0.0))
-    legacy_mort = float(cat_raw.get("mortality_rate", 0.0))
+    legacy_prob = _as_float(
+        cat_raw.get("probability", 0.0), context="model.catastrophe.probability"
+    )
+    legacy_mort = _as_float(
+        cat_raw.get("mortality_rate", 0.0), context="model.catastrophe.mortality_rate"
+    )
     if not events and (legacy_prob > 0.0 or legacy_mort > 0.0):
         events.append(
             CatastropheEventConfig(
@@ -2746,7 +2943,9 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
     if not isinstance(outputs_raw, dict):
         raise ConfigError("outputs: expected a mapping")
     _require_keys(outputs_raw, {"make_plots"}, context="outputs")
-    outputs = OutputsConfig(make_plots=bool(outputs_raw.get("make_plots", True)))
+    outputs = OutputsConfig(
+        make_plots=_as_bool(outputs_raw.get("make_plots", True), context="outputs.make_plots")
+    )
 
     uncertainty_raw = data.get("uncertainty", {})
     if not isinstance(uncertainty_raw, dict):
@@ -2757,7 +2956,7 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         context="uncertainty",
     )
     uncertainty = ParameterUncertaintyConfig(
-        enabled=bool(uncertainty_raw.get("enabled", False)),
+        enabled=_as_bool(uncertainty_raw.get("enabled", False), context="uncertainty.enabled"),
         survival_multiplier=_parse_multiplier_distribution(
             uncertainty_raw.get("survival_multiplier", {}),
             context="uncertainty.survival_multiplier",
@@ -2783,11 +2982,15 @@ def from_dict(data: dict[str, Any]) -> PVAConfig:
         context="observation",
     )
     observation = ObservationErrorConfig(
-        enabled=bool(obs_raw.get("enabled", False)),
+        enabled=_as_bool(obs_raw.get("enabled", False), context="observation.enabled"),
         kind=str(obs_raw.get("kind", "binomial")),
         apply_to=str(obs_raw.get("apply_to", "total")),
-        detection_probability=float(obs_raw.get("detection_probability", 1.0)),
-        lognormal_cv=float(obs_raw.get("lognormal_cv", 0.0)),
+        detection_probability=_as_float(
+            obs_raw.get("detection_probability", 1.0), context="observation.detection_probability"
+        ),
+        lognormal_cv=_as_float(
+            obs_raw.get("lognormal_cv", 0.0), context="observation.lognormal_cv"
+        ),
     )
 
     cfg = PVAConfig(
@@ -2817,6 +3020,12 @@ def load_config(path: str | Path) -> PVAConfig:
         raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
     except OSError as exc:
         raise ConfigError(f"Could not read config file: {p}") from exc
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        where = f" near line {mark.line + 1}" if mark is not None else ""
+        raise ConfigError(
+            f"{p} is not valid YAML{where}: check the indentation, colons and brackets"
+        ) from exc
     if not isinstance(raw, dict):
         raise ConfigError("Config root must be a mapping")
     cfg = from_dict(raw)
