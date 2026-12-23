@@ -18,6 +18,7 @@ The long-term intent is an open, extensible alternative to proprietary PVA tools
 
 ## Start here
 
+- Try it in your browser, nothing to install (early trial): <https://bwbrook.github.io/py-pva/>
 - Quickstart: `GETTING_STARTED.md`
 - Docs (MkDocs): `docs/` (build locally with `mkdocs build` or `mkdocs serve`)
 - Config schema reference: `docs/config_reference.md`

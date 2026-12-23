@@ -1,5 +1,7 @@
 # Browser trial with live trajectories
 
+Live at <https://bwbrook.github.io/py-pva/>, published from `main` by `.github/workflows/pages.yml`.
+
 Run it from a checkout, then open <http://localhost:8931>:
 
     uv run python scripts/build_web.py
