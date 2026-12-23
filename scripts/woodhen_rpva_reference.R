@@ -4,6 +4,7 @@
 #
 # Variants: "as_is"; "class_load" keeps the class-specific lethal equivalents while purging;
 # "class_load_unrestricted" also switches off the sex-ratio limit on breeding.
+# rPVA fixed the class-specific load in aebd3da, so from that commit "as_is" equals "class_load".
 # Counts are females only. Needs the yaml package. The rPVA checkout is only read.
 args <- commandArgs(TRUE)
 root <- args[1]
@@ -19,8 +20,8 @@ for (f in files) source(file.path(root, "R", paste0(f, ".R")))
 
 if (variant != "as_is") {
   code <- deparse(genetic_update, width.cutoff = 500L)
-  fixed <- sub("max(0, LE *", "pmax(0, LE *", code, fixed = TRUE)
-  stopifnot(!identical(code, fixed))
+  fixed <- sub("([^p])max\\(0, LE \\*", "\\1pmax(0, LE *", code)
+  stopifnot(any(grepl("pmax(0, LE *", fixed, fixed = TRUE)))
   genetic_update <- eval(parse(text = fixed))
 }
 

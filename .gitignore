@@ -113,3 +113,4 @@ results_example/
 .DS_Store
 .idea/
 .vscode/
+dist_web/

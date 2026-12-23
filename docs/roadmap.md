@@ -14,6 +14,9 @@
 
 ## Guided model builder (next)
 
+- [x] Browser trial: the engine runs inside a web page with nothing to install, drawing each trajectory as it finishes
+  (`web/`, `scripts/build_web.py`).
+- [ ] Check the trial's speed on an ordinary laptop.
 - [ ] Plan, then build, a browser workflow for non-specialists: choose a species type, enter vital rates with
   plain-language help, add threats and actions, and compare options. This now takes priority over further Woodhen work.
 

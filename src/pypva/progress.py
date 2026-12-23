@@ -23,6 +23,10 @@ class ProgressEvent:
     total: int | None = None
     replicate: int | None = None
     scenario: str | None = None
+    # Total abundance at each time step, including step 0, on `simulation_replicate_done` only.
+    totals: tuple[int, ...] | None = None
+    # Whether that replicate reached the quasi-extinction threshold.
+    quasi_extinct: bool | None = None
 
 
 ProgressCallback = Callable[[ProgressEvent], None]

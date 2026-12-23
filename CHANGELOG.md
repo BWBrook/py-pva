@@ -14,6 +14,8 @@ the dated release section.
 
 ### Added
 
+- Add a browser trial (`web/`) that runs the Woodhen scenarios in the page through Pyodide and draws trajectories live.
+  `simulation_replicate_done` progress events now carry `totals` and `quasi_extinct`.
 - Add strict, content-addressed study bundles with verified fork lineage and a
   provisional five-scenario Woodhen reference translation.
 - Add an optional localhost-only Woodhen browser workbench for the bounded

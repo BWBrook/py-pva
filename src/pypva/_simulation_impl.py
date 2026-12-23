@@ -1212,14 +1212,17 @@ def run_simulation(
             cap_mult_samples.append(rep.cap_mult)
             cap_values.extend(rep.cap_values)
 
-        _emit(
-            ProgressEvent(
-                kind="simulation_replicate_done",
-                current=completed,
-                total=int(cfg.simulation.replicates),
-                replicate=int(replicate),
+        if progress is not None:
+            _emit(
+                ProgressEvent(
+                    kind="simulation_replicate_done",
+                    current=completed,
+                    total=int(cfg.simulation.replicates),
+                    replicate=int(replicate),
+                    totals=tuple(rep.trajectory["total"].tolist()),
+                    quasi_extinct=bool(np.isfinite(rep.quasi_extinction_time)),
+                )
             )
-        )
 
     tasks = [(replicate, seed) for replicate, seed in enumerate(replicate_seeds)]
     if worker_count > 1 and cfg.simulation.replicates > 1:

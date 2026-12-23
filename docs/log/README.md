@@ -3,6 +3,7 @@
 Last updated: 2026-12-23
 
 Entries:
+- 2026-12-23_browser-trial.md
 - 2026-12-23_woodhen-rpva-alignment.md
 - 2026-07-16_python314-baseline-publication.md
 - 2026-05-29_python314-macos-sweep.md

@@ -34,6 +34,12 @@ def test_progress_callback_does_not_change_results() -> None:
     # Spot-check one trajectory for exact equality.
     assert baseline.trajectories[0].equals(with_progress.trajectories[0])
 
+    # Each finished replicate carries the abundances that end up in the result.
+    done = [e for e in events if e.kind == "simulation_replicate_done"]
+    for event, trajectory in zip(done, with_progress.trajectories, strict=True):
+        assert event.totals == tuple(trajectory["total"])
+    assert sum(bool(e.quasi_extinct) for e in done) == with_progress.summary["quasi_extinct"]
+
     kinds = [e.kind for e in events]
     assert kinds[0] == "simulation_start"
     assert kinds[-1] == "simulation_done"

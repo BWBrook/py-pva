@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Woodhen futures</title>
+<meta name="claude:search" content="An interactive population viability simulator for the Lord Howe woodhen. Choose a management option and watch hundreds of simulated futures draw themselves on a plot while the extinction risk settles. Runs a Python model inside the browser with nothing to install.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#071f27);--ink:light-dark(#0a2f3a,#e8f3f5);--soft:light-dark(#4b666e,#a5bfc6);--rule:light-dark(#cfdde1,#1f4753);
+--sea:#0a2f3a;--on:#f2fafb;--dim:#a9c6cd;--grid:#1d4854;--live:#2ba6b8;--gone:#e76624}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:auto;padding:0 20px}
+.sea{background:var(--sea);color:var(--on);padding:24px 0 20px}
+h1{font-size:clamp(26px,4vw,38px);line-height:1.1;font-weight:600;margin:0 0 4px;text-wrap:balance}
+.sub{margin:0 0 18px;color:var(--dim);max-width:70ch}
+fieldset{border:0;padding:0;margin:0}legend{padding:0;color:var(--dim);font-size:14px;margin-bottom:6px}
+.controls{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:end;margin-bottom:16px}
+.choices{display:flex;flex-wrap:wrap;gap:6px}
+.choices input{position:absolute;opacity:0}
+.choices label{display:grid;place-items:center;min-height:44px;padding:0 14px;border:1px solid #356572;border-radius:6px;cursor:pointer}
+.choices input:checked+label{background:var(--on);color:var(--sea);border-color:var(--on);font-weight:600}
+.choices input:focus-visible+label,button:focus-visible{outline:3px solid var(--live);outline-offset:2px}
+.choices input:disabled+label{cursor:default;opacity:.55}.choices input:checked:disabled+label{opacity:1}
+button{min-height:44px;padding:0 24px;border:0;border-radius:6px;background:var(--gone);color:#1c0d04;font:600 16px Figtree,system-ui,sans-serif;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+.finding{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline;min-height:58px}
+.risk{font-size:44px;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums}
+.says{font-size:18px;max-width:62ch;flex:1 1 300px}
+.key{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:14px;color:var(--dim);margin:8px 0}
+.key i{display:inline-block;width:20px;height:3px;border-radius:2px;margin-right:7px;vertical-align:middle}
+.plot{position:relative;height:clamp(280px,50vh,500px)}
+.plot canvas{position:absolute;inset:0;width:100%;height:100%}
+.tip{position:absolute;top:6px;pointer-events:none;background:var(--on);color:var(--sea);padding:8px 12px;border-radius:6px;font-size:14px;line-height:1.45;width:205px}
+.bar{height:4px;background:var(--grid);margin-top:10px;border-radius:2px;overflow:hidden}.bar div{height:100%;width:0;background:var(--on)}
+.state{font-size:14px;color:var(--dim);margin:8px 0 0;min-height:21px}
+section{padding:28px 0}h2{font-size:22px;margin:0 0 10px;font-weight:600}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:9px 8px;border-bottom:1px solid var(--rule)}
+th:first-child,td:first-child{text-align:left}th{font-weight:500;color:var(--soft);font-size:14px}
+.note{color:var(--soft);max-width:70ch}summary::before{content:'+';width:20px;color:var(--soft)}details[open] summary::before{content:'\2212'}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+code{overflow-wrap:anywhere;font-size:13px}.scroll{overflow-x:auto}
+@media(max-width:600px){table{font-size:13px}th,td{padding:8px 4px}.finding{min-height:120px}}
+</style>
+</head>
+<body>
+<div class="sea"><div class="wrap">
+  <h1>Will the Lord Howe woodhen survive?</h1>
+  <p class="sub">Each line is one possible future for the population. No two are alike, because breeding, survival and cyclones all involve chance.</p>
+  <form class="controls" id="form">
+    <fieldset id="options"><legend>What do we do?</legend><div class="choices" id="scenarios"></div></fieldset>
+    <fieldset id="amount"><legend>How many futures?</legend><div class="choices" id="counts"></div></fieldset>
+    <button id="go" disabled>Run</button>
+  </form>
+  <div class="finding"><div class="risk" id="risk"></div><div class="says" id="says">Getting the model ready. The first visit takes a little longer.</div></div>
+  <div class="key"><span><i style="background:var(--live)"></i>Survives</span><span><i style="background:var(--gone)"></i>Dies out</span><span><i style="background:var(--on)"></i>Middle (median) future</span></div>
+  <div class="plot" id="plot"><canvas id="lines" role="img" aria-label="Simulated woodhen numbers over time"></canvas><canvas id="over" aria-hidden="true"></canvas><div class="tip" id="tip" hidden></div></div>
+  <div class="bar"><div id="bar"></div></div>
+  <p class="state" id="state" role="status"></p>
+</div></div>
+<div class="wrap">
+  <section id="history" hidden>
+    <h2>Your runs</h2>
+    <table><thead><tr><th>Option</th><th>Years</th><th>Futures</th><th>Died out</th><th>Middle future ends with</th></tr></thead><tbody id="runs"></tbody></table>
+    <p class="note">Compare options that cover the same number of years. The last two cover the 2019 rodent removal (5 years) and the recovered population (75 years), so they are not direct alternatives to the first three.</p>
+    <details><summary>Year by year, latest run</summary><div class="scroll"><table><thead><tr><th>Year</th><th>Middle future</th><th>Middle 80% of futures</th><th>Died out so far</th></tr></thead><tbody id="years"></tbody></table></div></details>
+    <details><summary>Technical record</summary><p class="note" id="record"></p></details>
+  </section>
+  <section><p class="note">A trial of Py-PVA running inside a web page. The woodhen model is a teaching reconstruction, not a forecast.</p></section>
+</div>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const SCENARIOS = [
+  ["01_no_mgmt", "Nothing", "with no action"],
+  ["02_pig_control", "Control pigs", "with pig control"],
+  ["03_captive_pig", "Control pigs and release captive-bred birds", "with pig control and captive breeding"],
+  ["04_rodent_eradication", "Remove rodents", "after rodent removal"],
+  ["05_future_baseline", "Today's population", "from today's population"],
+];
+const choice = (name, value, text, on) =>
+  `<div><input type="radio" name="${name}" id="${name}-${value}" value="${value}" ${on ? "checked" : ""}><label for="${name}-${value}">${text}</label></div>`;
+$("scenarios").innerHTML = SCENARIOS.map(([id, text], i) => choice("scenario", id, text, i === 1)).join("");
+$("counts").innerHTML = [100, 1000, 5000].map((n) => choice("count", n, n.toLocaleString("en"), n === 1000)).join("");
+
+let worker, ready = false, running = false, run = null, hover = null, top = 100;
+const fmt = (n) => Math.round(n).toLocaleString("en");
+const pct = (p) => (p > 0 && p < 0.01 ? "<1%" : p < 1 && p > 0.99 ? ">99%" : Math.round(p * 100) + "%");
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+// ---- Plot ---------------------------------------------------------------
+const M = { l: 48, r: 14, t: 10, b: 40 };
+let W = 0, H = 0;
+const X = (year) => M.l + ((W - M.l - M.r) * year) / Math.max(1, run ? run.years : 40);
+const Y = (n) => H - M.b - ((H - M.t - M.b) * n) / top;
+function nice(value) {
+  const step = 10 ** Math.floor(Math.log10(value));
+  return [1, 2, 2.5, 4, 5, 8, 10].map((m) => m * step).find((v) => v >= value);
+}
+function context(canvas) {
+  const g = canvas.getContext("2d");
+  g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  return g;
+}
+function trace(g, line, color, alpha, width) {
+  g.beginPath();
+  line.forEach((n, year) => (year ? g.lineTo(X(year), Y(n)) : g.moveTo(X(0), Y(n))));
+  g.strokeStyle = color; g.globalAlpha = alpha; g.lineWidth = width; g.lineJoin = "round";
+  g.stroke(); g.globalAlpha = 1;
+}
+function addLines(from) {
+  const g = context($("lines"));
+  const alpha = Math.max(0.07, Math.min(0.5, 6 / Math.sqrt(run.replicates) / 1.6));
+  const live = css("--live"), gone = css("--gone");
+  for (let i = from; i < run.lines.length; i++) trace(g, run.lines[i], run.extinct[i] ? gone : live, alpha, 1);
+}
+function drawOver() {
+  const g = context($("over"));
+  g.clearRect(0, 0, W, H);
+  g.font = "13px Figtree, system-ui, sans-serif"; g.fillStyle = css("--dim"); g.lineWidth = 1;
+  g.textAlign = "right"; g.textBaseline = "middle";
+  for (let i = 0; i <= 4; i++) {
+    const n = (top * i) / 4;
+    g.strokeStyle = css("--grid"); g.globalAlpha = 0.8;
+    g.beginPath(); g.moveTo(M.l, Y(n)); g.lineTo(W - M.r, Y(n)); g.stroke(); g.globalAlpha = 1;
+    g.fillText(fmt(n), M.l - 8, Y(n));
+  }
+  const years = run ? run.years : 40, step = years <= 5 ? 1 : years <= 40 ? 10 : 25;
+  g.textBaseline = "top";
+  for (let year = 0; year <= years; year += step) {
+    g.textAlign = year === 0 ? "left" : year === years ? "right" : "center";
+    g.fillText(year === 0 ? "Year 0" : year, X(year), H - M.b + 8);
+  }
+  if (run?.median) {
+    trace(g, run.median, css("--sea"), 0.9, 5.5);
+    trace(g, run.median, css("--on"), 1, 2.5);
+  }
+  if (hover !== null && run?.median) {
+    g.lineWidth = 1; g.strokeStyle = css("--dim"); g.beginPath(); g.moveTo(X(hover), M.t); g.lineTo(X(hover), H - M.b); g.stroke();
+    g.fillStyle = css("--on"); g.beginPath(); g.arc(X(hover), Y(run.median[hover]), 4.5, 0, 7); g.fill();
+  }
+}
+function redraw() {
+  const box = $("plot").getBoundingClientRect();
+  W = box.width; H = box.height;
+  for (const c of [$("lines"), $("over")]) { c.width = W * devicePixelRatio; c.height = H * devicePixelRatio; }
+  if (run) addLines(0);
+  drawOver();
+}
+const resized = new ResizeObserver(redraw);
+resized.observe($("plot"));
+document.fonts?.ready.then(drawOver);
+
+$("plot").addEventListener("pointermove", (e) => {
+  if (!run?.final) return;
+  const box = $("plot").getBoundingClientRect();
+  hover = Math.max(0, Math.min(run.years, Math.round(((e.clientX - box.left - M.l) / (W - M.l - M.r)) * run.years)));
+  const y = run.final.yearly;
+  $("tip").innerHTML = `<b>Year ${hover}</b><br>Middle future: ${fmt(y.median[hover])} birds<br>Middle 80%: ${fmt(y.low[hover])} to ${fmt(y.high[hover])}<br>Died out so far: ${pct(y.extinct[hover])}`;
+  $("tip").hidden = false;
+  const x = X(hover);
+  $("tip").style.left = (x + 220 > W ? x - 217 : x + 12) + "px";
+  drawOver();
+});
+$("plot").addEventListener("pointerleave", () => { hover = null; $("tip").hidden = true; drawOver(); });
+
+// ---- Runs ---------------------------------------------------------------
+function setRunning(on) {
+  running = on;
+  $("options").disabled = $("amount").disabled = on;
+  $("go").textContent = on ? "Stop" : "Run";
+  $("go").disabled = !ready;
+}
+function begin() {
+  const f = new FormData($("form"));
+  const scenario = SCENARIOS.find((s) => s[0] === f.get("scenario"));
+  run = { scenario, replicates: +f.get("count"), years: 40, lines: [], extinct: [], median: null, began: performance.now() };
+  top = 100; hover = null; $("tip").hidden = true;
+  $("risk").textContent = ""; $("says").textContent = "Simulating the first futures.";
+  $("bar").style.width = "0"; $("state").textContent = "";
+  setRunning(true);
+  redraw();
+  worker.postMessage({ scenario: scenario[0], replicates: run.replicates });
+}
+function update(d) {
+  const from = run.lines.length;
+  if (!from) { run.first = performance.now(); run.years = d.lines[0].length - 1; }
+  let highest = 0;
+  for (const line of d.lines) { run.lines.push(line); for (const n of line) if (n > highest) highest = n; }
+  run.extinct.push(...d.extinct);
+  run.median = d.median;
+  if (highest > top || !from) { top = Math.max(top, nice(highest)); redraw(); } else { addLines(from); drawOver(); }
+  $("risk").textContent = pct(d.extinct_count / d.done);
+  $("says").textContent = `The woodhen dies out in ${fmt(d.extinct_count)} of ${fmt(d.done)} futures so far.`;
+  $("bar").style.width = (100 * d.done) / d.replicates + "%";
+}
+function finish(d) {
+  run.final = d;
+  run.elapsed = (performance.now() - run.began) / 1000;
+  $("risk").textContent = pct(d.extinction_probability);
+  $("says").textContent = `The woodhen dies out within ${d.years} years in ${fmt(d.extinct_count)} of ${fmt(d.replicates)} futures ${run.scenario[2]}.`;
+  $("state").textContent = `${fmt(d.replicates)} futures in ${run.elapsed.toFixed(1)} seconds. Point at or tap the plot to read any year.`;
+  $("runs").insertAdjacentHTML("afterbegin", `<tr><td>${run.scenario[1]}</td><td>${d.years}</td><td>${fmt(d.replicates)}</td><td>${pct(d.extinction_probability)}</td><td>${fmt(d.yearly.median[d.years])} birds</td></tr>`);
+  $("years").innerHTML = d.yearly.median.map((m, y) => `<tr><td>${y}</td><td>${fmt(m)}</td><td>${fmt(d.yearly.low[y])} to ${fmt(d.yearly.high[y])}</td><td>${pct(d.yearly.extinct[y])}</td></tr>`).join("");
+  $("record").innerHTML = `Py-PVA ${d.package_version}, seed ${d.seed}, ${d.seconds.toFixed(2)} s in the engine.<br>Model fingerprint <code>${d.config_hash}</code><br>Result fingerprint <code>${d.digest}</code>`;
+  $("history").hidden = false;
+  setRunning(false);
+}
+function failed(message) {
+  $("state").textContent = "Something went wrong: " + message;
+  $("says").textContent = "The model could not run. Reload the page to try again.";
+  ready = false; setRunning(false);
+}
+function launch(quiet) {
+  ready = false;
+  worker = new Worker("worker.js", { type: "module" });
+  worker.onerror = (e) => failed(e.message || "the model could not be loaded");
+  worker.onmessage = ({ data: { type, data } }) => {
+    if (type === "status" && !quiet) $("state").textContent = data + "…";
+    if (type === "ready") {
+      window.loadSeconds = data.seconds;
+      ready = true; setRunning(false);
+      if (!quiet) { $("says").textContent = "Ready. Choose an option and press Run."; $("state").textContent = `Ready in ${data.seconds.toFixed(1)} seconds.`; }
+    }
+    if (type === "update") update(data);
+    if (type === "done") finish(data);
+    if (type === "error") failed(data);
+  };
+}
+$("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!running) return begin();
+  // Python cannot be interrupted mid-run here, so stop by replacing the worker.
+  worker.terminate();
+  $("state").textContent = `Stopped after ${fmt(run.lines.length)} futures.`;
+  running = false;
+  launch(true);
+  setRunning(false);
+});
+launch(false);
+</script>
+</body>
+</html>

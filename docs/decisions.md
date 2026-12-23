@@ -1,5 +1,17 @@
 # Decisions
 
+## 2026-12-23 — The guided builder runs in the visitor's browser
+
+**Decision:** The builder will be a static web page that runs the Python engine in a web worker through Pyodide, with
+nothing to install. Trajectories are drawn as each replicate finishes. NiceGUI remains the fallback.
+
+**Evidence:** See `docs/log/2026-12-23_browser-trial.md`. Extinction counts match the command line in all five Woodhen
+scenarios, at roughly half the native speed.
+
+**Consequences:** The page draws numbers but never calculates results; those come from the engine or `pypva.live`. The
+trial downloads Pyodide from a public CDN, so the page needs a connection when it loads. The offline-first rule still
+holds for the package and command line. A bundled copy of Pyodide would remove the dependency.
+
 ## 2026-12-23 — rPVA is the Woodhen reference; guided model building comes next
 
 **Decision:** Barry confirmed that rPVA holds the correct Woodhen setup and that a guided model builder follows a short
